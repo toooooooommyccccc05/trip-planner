@@ -1,0 +1,356 @@
+"use client";
+
+import {
+  closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent,
+} from "@dnd-kit/core";
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import {
+  ArrowDown, ArrowUp, BedDouble, Car, CarTaxiFront, Clock, GripVertical, KeyRound, Pencil, PlaneLanding, PlaneTakeoff, RefreshCw, Route, TrainFront,
+} from "lucide-react";
+import { useId, type ReactNode } from "react";
+import { currentLookup, movePlace, recheckPlace, reorderDay, setConfirmed } from "@/lib/actions";
+import { describeDay } from "@/lib/hours";
+import { dayRouteUrls, mapsSearchUrl, navigateUrl, socialUrl } from "@/lib/links";
+import { suggestDays, type DaySchedule, type EventItem, type Leg, type PlaceItem, type ScheduleItem } from "@/lib/scheduler";
+import { placeStatus } from "@/lib/status";
+import { useApp } from "@/lib/store";
+import { diffDays, fmt, fmtDate, fmtDuration, todayIn } from "@/lib/time";
+import type { DateStr, HotelAnchor, Place, Trip } from "@/types";
+import { Button, IconButton, LightChip, Select } from "./ui";
+
+const LEG_ICON = { drive: Car, taxi: CarTaxiFront, transit: TrainFront };
+const LEG_NAME = { drive: "開車", taxi: "計程車", transit: "大眾運輸" };
+const LEG_SOURCE = { google: "Google", osrm: "OSRM", estimate: "估算", unknown: "假設" };
+const WAIT_TEXT = { open: "等開門", slot: "等用餐時段", booking: "等訂位時間", event: "空檔" };
+
+const GRID = "grid grid-cols-[3.25rem_1.5rem_minmax(0,1fr)] sm:grid-cols-[4rem_2rem_minmax(0,1fr)] gap-x-2";
+
+function Row({ time, marker, children, line = true }: { time?: ReactNode; marker?: ReactNode; children: ReactNode; line?: boolean }) {
+  return (
+    <div className={GRID}>
+      <div className="pt-2.5 text-right tabular-nums">{time}</div>
+      <div className="relative flex justify-center">
+        {line && <span aria-hidden className="absolute inset-y-0 w-0.5 bg-rule" />}
+        {marker && <span className="relative z-10 mt-2 h-fit bg-surface py-1">{marker}</span>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+function Time({ children }: { children: string }) {
+  const nextDay = children.startsWith("隔天 ");
+  return (
+    <span className="text-base leading-6 font-bold sm:text-lg">
+      {nextDay && <span className="block text-xs text-muted">隔天</span>}
+      {children.replace("隔天 ", "")}
+    </span>
+  );
+}
+
+function LegRow({ leg, wait, waitReason }: { leg: Leg | null; wait: number; waitReason?: ScheduleItem["waitReason"] }) {
+  if (!leg && !wait) return null;
+  const Icon = leg ? LEG_ICON[leg.mode] : Clock;
+  return (
+    <Row>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5 text-xs text-muted">
+        {leg && (
+          <span className="inline-flex items-center gap-1.5">
+            <Icon size={14} aria-hidden />
+            {LEG_NAME[leg.mode]} {fmtDuration(leg.minutes)}
+            {leg.km > 0 && `，${leg.km.toFixed(leg.km < 10 ? 1 : 0)} 公里`}（{LEG_SOURCE[leg.source]}）
+          </span>
+        )}
+        {wait > 0 && waitReason && (
+          <span className="inline-flex items-center gap-1.5">
+            <Clock size={14} aria-hidden />
+            {WAIT_TEXT[waitReason]} {fmtDuration(wait)}
+          </span>
+        )}
+      </div>
+    </Row>
+  );
+}
+
+const EVENT_ICON = { "flight-arrive": PlaneLanding, "flight-depart": PlaneTakeoff, "car-pickup": KeyRound, "car-return": Car };
+
+function eventText({ event, start }: EventItem): string {
+  const { anchor } = event;
+  if (event.kind === "flight-arrive") return `${anchor.time} 落地，預留 ${fmtDuration(event.dwell)}入境`;
+  if (event.kind === "flight-depart") return `${anchor.time} 起飛，${fmt(event.start)} 前到機場`;
+  if (event.kind === "car-pickup") return `取車，辦手續 ${fmtDuration(event.dwell)}`;
+  return `還車，最晚 ${fmt(event.start)}${start < event.start ? `，提早 ${fmtDuration(event.start - start)}` : ""}`;
+}
+
+function EventStop({ item }: { item: EventItem }) {
+  const { setNodeRef, transform, transition } = useSortable({ id: item.id, disabled: { draggable: true } });
+  const Icon = EVENT_ICON[item.event.kind];
+  return (
+    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }}>
+      <LegRow leg={item.leg} wait={item.wait} waitReason={item.waitReason} />
+      <Row time={<Time>{fmt(item.start)}</Time>} marker={<Icon size={20} className="text-accent" aria-hidden />}>
+        <div className="rounded-md border-l-4 border-accent bg-sunken px-3 py-2">
+          <p className="font-bold">{item.event.label || "（未命名）"}</p>
+          <p className="text-sm text-muted">{eventText(item)}</p>
+          {item.event.note && <p className="text-sm text-muted">{item.event.note}</p>}
+          {item.issues.map((i) => (
+            <p key={i.code} className={`mt-1 text-sm font-bold ${i.level === "red" ? "text-bad" : "text-warn"}`}>{i.text}</p>
+          ))}
+        </div>
+      </Row>
+    </li>
+  );
+}
+
+function HotelRow({ hotel, time, text, issues = [] }: { hotel: HotelAnchor; time: string; text: string; issues?: { level: string; text: string }[] }) {
+  return (
+    <Row time={<Time>{time}</Time>} marker={<BedDouble size={20} className="text-accent" aria-hidden />}>
+      <div className="rounded-md border-l-4 border-accent bg-sunken px-3 py-2">
+        <p className="font-bold">{hotel.label || "住宿"}</p>
+        <p className="text-sm text-muted">{text}</p>
+        {issues.map((i) => (
+          <p key={i.text} className={`mt-1 text-sm font-bold ${i.level === "red" ? "text-bad" : "text-warn"}`}>{i.text}</p>
+        ))}
+      </div>
+    </Row>
+  );
+}
+
+export function PlaceLinks({ place, mode }: { place: Place; mode?: Trip["mode"] }) {
+  const cls = "inline-flex min-h-10 items-center rounded px-2 text-sm font-bold text-accent underline-offset-4 hover:underline";
+  const own = place.url && !/instagram\.com|facebook\.com|google\.[a-z.]+\/maps|maps\.app/.test(place.url);
+  return (
+    <span className="-ml-2 inline-flex flex-wrap">
+      <a className={cls} href={mapsSearchUrl(place)} target="_blank" rel="noreferrer">Google Maps</a>
+      <a className={cls} href={socialUrl("instagram.com", place)} target="_blank" rel="noreferrer">IG</a>
+      <a className={cls} href={socialUrl("facebook.com", place)} target="_blank" rel="noreferrer">FB</a>
+      {own && <a className={cls} href={place.url} target="_blank" rel="noreferrer">網站</a>}
+      {mode && (
+        <a className={cls} href={navigateUrl(place.name, place.city, place.location, mode, place.googlePlaceId)} target="_blank" rel="noreferrer">導航</a>
+      )}
+    </span>
+  );
+}
+
+const CATEGORY = { restaurant: "餐廳", attraction: "景點", shopping: "購物" };
+
+interface StopProps {
+  item: PlaceItem;
+  day: DaySchedule;
+  days: DaySchedule[];
+  index: number;
+  onMove: (from: number, to: number) => void;
+  onEdit: (id: string) => void;
+}
+
+function PlaceStop({ item, day, days, index, onMove, onEdit }: StopProps) {
+  const { trip, busy } = useApp();
+  const checkboxId = useId();
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id });
+  const { place } = item;
+  const status = placeStatus(item, day.date, trip);
+  const suggestions = status.light === "red" ? suggestDays(trip, place, days, currentLookup(trip)).filter((s) => s.fits && s.date !== day.date) : [];
+  const { closure } = status;
+
+  return (
+    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={isDragging ? "relative z-20 opacity-80" : ""}>
+      <LegRow leg={item.leg} wait={item.wait} waitReason={item.waitReason} />
+      <Row time={<Time>{fmt(item.start)}</Time>} marker={<span className="flex size-6 items-center justify-center rounded-full border-2 border-accent text-xs font-bold text-accent">{index}</span>}>
+        <article className="rounded-md border border-rule bg-surface">
+          <div className="flex items-start gap-1 py-2 pr-1 pl-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <h3 className="font-bold break-words">{place.name}</h3>
+                <LightChip light={status.light} />
+              </div>
+              <p className="mt-0.5 text-sm text-muted">
+                待 {fmtDuration(place.stayMin)}，{fmt(item.end)} 離開。{CATEGORY[place.category]}
+                {place.city && `，${place.city}`}
+                {place.reservedTime && place.fixedDate === day.date && `，已訂位 ${place.reservedTime}`}
+              </p>
+              <p className="text-sm text-muted">
+                營業 {describeDay(place.hours, day.date)}
+                {place.hours?.source === "assumed" && "（假設）"}
+                {place.hours?.source === "mock" && "（示範資料）"}
+                {place.lastOrderMin ? `，打烊前 ${place.lastOrderMin} 分停止點餐` : ""}
+              </p>
+            </div>
+            <div className="flex shrink-0">
+              <button
+                ref={setActivatorNodeRef}
+                {...attributes}
+                {...listeners}
+                aria-label={`拖曳調整 ${place.name} 的順序`}
+                className="hidden size-10 touch-none cursor-grab items-center justify-center rounded-md text-muted hover:bg-sunken sm:inline-flex"
+              >
+                <GripVertical size={18} />
+              </button>
+              <IconButton label={`${place.name} 往前移`} disabled={!canMove(day, item.id, -1)} onClick={() => onMove(pos(day, item.id), pos(day, item.id) - 1)}><ArrowUp size={18} /></IconButton>
+              <IconButton label={`${place.name} 往後移`} disabled={!canMove(day, item.id, 1)} onClick={() => onMove(pos(day, item.id), pos(day, item.id) + 1)}><ArrowDown size={18} /></IconButton>
+            </div>
+          </div>
+
+          <div className="space-y-1.5 px-3 pb-2 text-sm">
+            <ul>
+              {status.reasons.map((r) => (
+                <li key={r} className={status.light === "red" ? "text-bad" : status.light === "yellow" ? "text-warn" : "text-ok"}>{r}</li>
+              ))}
+            </ul>
+            {suggestions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span>可以改排：</span>
+                {suggestions.map((s) => <Button key={s.date} onClick={() => movePlace(place, s.date)}>{fmtDate(s.date)}</Button>)}
+              </div>
+            )}
+            {status.light === "red" && suggestions.length === 0 && <p>其他天都排不下，可以縮短停留時間，或把別的地點移走。</p>}
+            {closure && closure.origin === "gemini" && <ClosureDetail closure={closure} date={day.date} trip={trip} />}
+            {place.note && <p className="text-muted">備註：{place.note}</p>}
+
+            <div className="flex flex-wrap items-center gap-x-4">
+              <label htmlFor={checkboxId} className="inline-flex min-h-10 cursor-pointer items-center gap-2 font-bold">
+                <input
+                  id={checkboxId}
+                  type="checkbox"
+                  className="size-5 accent-accent"
+                  checked={status.confirmed}
+                  onChange={(e) => setConfirmed(place.id, day.date, e.target.checked)}
+                />
+                我已確認當天有營業
+              </label>
+              <PlaceLinks place={place} mode={trip.mode} />
+            </div>
+            <div className="flex flex-wrap items-center gap-1 border-t border-rule pt-1.5">
+              <Select
+                aria-label={`把 ${place.name} 移到別天`}
+                className="!w-auto !px-1.5"
+                value={day.date}
+                onChange={(e) => movePlace(place, e.target.value || null)}
+              >
+                {days.map((d) => <option key={d.date} value={d.date}>{fmtDate(d.date)}</option>)}
+                <option value="">待安排</option>
+              </Select>
+              <button type="button" className="inline-flex min-h-10 items-center gap-1.5 rounded px-2 text-muted hover:text-ink" onClick={() => onEdit(place.id)}>
+                <Pencil size={15} className="hidden sm:block" aria-hidden /> 編輯
+              </button>
+              <button type="button" disabled={busy !== null} className="inline-flex min-h-10 items-center gap-1.5 rounded px-2 text-muted hover:text-ink disabled:opacity-50" title="不用快取，重新查這一站" onClick={() => recheckPlace(place, day.date)}>
+                <RefreshCw size={15} className="hidden sm:block" aria-hidden /> 重查
+              </button>
+            </div>
+          </div>
+        </article>
+      </Row>
+    </li>
+  );
+}
+
+function ClosureDetail({ closure, date, trip }: { closure: NonNullable<ReturnType<typeof placeStatus>["closure"]>; date: DateStr; trip: Trip }) {
+  const checked = todayIn(trip.timezone, new Date(closure.checkedAt));
+  const early = diffDays(checked, date) > 3;
+  const confidence = { high: "高", medium: "中", low: "低" }[closure.confidence];
+  return (
+    <details className="rounded bg-sunken px-3 py-1.5">
+      <summary className="cursor-pointer text-muted">AI 查詢結果，可信度{confidence}，{fmtDate(checked)} 查</summary>
+      <p className="mt-1">{closure.summary}</p>
+      {closure.sources.length > 0 && (
+        <ul className="mt-1 flex flex-wrap gap-x-3">
+          {closure.sources.map((s) => (
+            <li key={s.url}><a className="font-bold text-accent hover:underline" href={s.url} target="_blank" rel="noreferrer">{s.title}</a></li>
+          ))}
+        </ul>
+      )}
+      {closure.queries && closure.queries.length > 0 && (
+        <p className="mt-1 text-xs text-muted">
+          Google 搜尋：
+          {closure.queries.map((q) => (
+            <a key={q} className="mr-2 underline" href={`https://www.google.com/search?${new URLSearchParams({ q })}`} target="_blank" rel="noreferrer">{q}</a>
+          ))}
+        </p>
+      )}
+      {early && <p className="mt-1 text-xs text-muted">離造訪日還很久，店家可能還沒公告。出發前 3 天請再查一次。</p>}
+    </details>
+  );
+}
+
+const pos = (day: DaySchedule, id: string) => day.items.findIndex((i) => i.id === id);
+const canMove = (day: DaySchedule, id: string, step: number) => {
+  const to = pos(day, id) + step;
+  return to >= 0 && to < day.items.length;
+};
+
+export function DayTimeline({ day, days, onEdit }: { day: DaySchedule; days: DaySchedule[]; onEdit: (id: string) => void }) {
+  const { trip } = useApp();
+  const dndId = useId();
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const ids = day.items.map((i) => i.id);
+  const move = (from: number, to: number) => reorderDay(day.date, arrayMove(ids, from, to));
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    if (over && active.id !== over.id) move(ids.indexOf(String(active.id)), ids.indexOf(String(over.id)));
+  };
+  const routes = dayRouteUrls(day, trip.mode);
+  const { startHotel, endHotel } = day.context;
+  const placeOrder = day.items.filter((i) => i.type === "place").map((i) => i.id);
+
+  return (
+    <section aria-label={`${fmtDate(day.date)} 的行程`} className="rounded-lg bg-surface p-3 sm:p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-bold">{fmtDate(day.date)}</h2>
+          <p className="text-sm text-muted">車程 {fmtDuration(day.travelMin)}，{placeOrder.length} 個地點</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {routes.map((url, i) => (
+            <a key={url} href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-rule px-3 text-sm font-bold text-accent hover:border-accent">
+              <Route size={16} aria-hidden /> Google Maps 路線{routes.length > 1 ? ` ${i + 1}/${routes.length}` : ""}
+            </a>
+          ))}
+        </div>
+      </div>
+
+      {startHotel && (
+        <HotelRow
+          hotel={startHotel}
+          time={day.leaveHotelAt === null ? "—" : fmt(day.leaveHotelAt)}
+          text={startHotel.checkOutDate === day.date ? `退房出發，最晚 ${startHotel.checkOutTime}` : "從飯店出發"}
+        />
+      )}
+      {day.items.length === 0 ? (
+        <Row><p className="py-6 text-muted">這天還沒有安排。可以按上面的「自動排程」，或從「待安排」把地點移過來。</p></Row>
+      ) : (
+        <DndContext id={dndId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+            <ol>
+              {day.items.map((item) =>
+                item.type === "event" ? (
+                  <EventStop key={item.id} item={item} />
+                ) : (
+                  <PlaceStop key={item.id} item={item} day={day} days={days} index={placeOrder.indexOf(item.id) + 1} onMove={move} onEdit={onEdit} />
+                ),
+              )}
+            </ol>
+          </SortableContext>
+        </DndContext>
+      )}
+      {day.hotelArrival ? (
+        <>
+          <LegRow leg={day.hotelArrival.leg} wait={0} />
+          <HotelRow
+            hotel={day.hotelArrival.hotel}
+            time={fmt(day.hotelArrival.arrive)}
+            text={
+              day.hotelArrival.hotel.checkInDate === day.date
+                ? `入住，${day.hotelArrival.hotel.checkInTime} 起${day.context.hotelUntil !== null ? `，最晚 ${day.hotelArrival.hotel.checkInUntil}` : ""}`
+                : "回飯店"
+            }
+            issues={day.hotelArrival.issues}
+          />
+        </>
+      ) : (
+        endHotel && !startHotel && day.items.length === 0 && <HotelRow hotel={endHotel} time={endHotel.checkInTime} text="入住" />
+      )}
+    </section>
+  );
+}
