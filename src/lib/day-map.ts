@@ -12,6 +12,8 @@ export interface MapStop {
   name: string;
   icon: StopIcon;
   location: LatLng;
+  /** 與清單相同的編號；固定行程沒有 */
+  number?: number;
 }
 
 /** 同一個地點（例如早上離開、晚上回來的飯店）合併成一個圖示 */
@@ -21,12 +23,15 @@ export interface MapNode {
   icon: StopIcon;
   time: string;
   name: string;
-  stopId: string;
+  /** 例如「3」；兩站在同一處是「3·4」；固定行程是空字串 */
+  number: string;
+  stopIds: string[];
 }
 
 export function dayStops(day: DaySchedule): { stops: MapStop[]; missing: number } {
   const stops: MapStop[] = [];
   let missing = 0;
+  let count = 0;
   const add = (s: Omit<MapStop, "location">, location: LatLng | null) => {
     if (location) stops.push({ ...s, location });
     else missing++;
@@ -36,7 +41,7 @@ export function dayStops(day: DaySchedule): { stops: MapStop[]; missing: number 
     add({ id: "hotel-start", time: day.leaveHotelAt === null ? "" : fmt(day.leaveHotelAt), name: startHotel.label || "住宿", icon: "hotel" }, startHotel.location);
   }
   for (const i of day.items) {
-    if (i.type === "place") add({ id: i.id, time: fmt(i.start), name: i.place.name, icon: i.place.category }, i.place.location);
+    if (i.type === "place") add({ id: i.id, time: fmt(i.start), name: i.place.name, icon: i.place.category, number: ++count }, i.place.location);
     else add({ id: i.id, time: fmt(i.start), name: i.event.label || "固定行程", icon: i.event.kind }, i.event.location);
   }
   if (day.hotelArrival) {
@@ -48,24 +53,27 @@ export function dayStops(day: DaySchedule): { stops: MapStop[]; missing: number 
 
 /** path 是依序經過的節點索引 */
 export function mergeStops(stops: MapStop[]): { nodes: MapNode[]; path: number[] } {
-  const nodes: (MapNode & { names: string[]; times: string[] })[] = [];
+  const nodes: (MapNode & { names: string[]; times: string[]; numbers: number[] })[] = [];
   const path: number[] = [];
   for (const s of stops) {
     let i = nodes.findIndex((n) => haversineKm(n.location, s.location) < 0.12);
     if (i < 0) {
       i = nodes.length;
-      nodes.push({ key: s.id, location: s.location, icon: s.icon, time: "", name: "", stopId: s.id, names: [], times: [] });
+      nodes.push({ key: s.id, location: s.location, icon: s.icon, time: "", name: "", number: "", stopIds: [], names: [], times: [], numbers: [] });
     }
     const n = nodes[i];
     if (!n.names.includes(s.name)) n.names.push(s.name);
     if (s.time) n.times.push(s.time);
+    if (s.number) n.numbers.push(s.number);
+    n.stopIds.push(s.id);
     if (path[path.length - 1] !== i) path.push(i);
   }
   return {
     path,
-    nodes: nodes.map(({ names, times, ...n }) => ({
+    nodes: nodes.map(({ names, times, numbers, ...n }) => ({
       ...n,
       name: names.join("、"),
+      number: numbers.join("·"),
       // 回到同一個地點顯示兩個時間；相鄰的兩家店只顯示第一個
       time: names.length === 1 ? times.join("、") : (times[0] ?? ""),
     })),

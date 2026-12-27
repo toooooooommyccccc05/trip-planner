@@ -5,16 +5,18 @@ import { useEffect, useMemo, useState } from "react";
 import { loadCapabilities, runAutoSchedule, runChecks } from "@/lib/actions";
 import { makeLookup } from "@/lib/geo";
 import { buildSchedule } from "@/lib/scheduler";
-import { dayLight, summarize } from "@/lib/status";
+import { summarize } from "@/lib/status";
 import { setState, undo, useApp, useReady } from "@/lib/store";
 import { fmtDate, fmtDuration } from "@/lib/time";
+import { useActiveStop } from "@/lib/use-active-stop";
 import { DayTimeline } from "./DayTimeline";
 import { PlaceForm } from "./PlaceForm";
 import { PlacesPanel } from "./PlacesPanel";
 import { TripMap } from "./TripMap";
+import { TripRows } from "./TripRows";
 import { SettingsPanel } from "./SettingsPanel";
 import { Unscheduled } from "./Unscheduled";
-import { IconButton, LIGHT_LABEL, LightDot } from "./ui";
+import { IconButton } from "./ui";
 
 type View = "plan" | "places" | "settings";
 const VIEWS = [
@@ -43,17 +45,17 @@ export function Planner() {
   const schedule = useMemo(() => buildSchedule(trip, makeLookup(travel, trip.mode, trip.travelBufferPct)), [trip, travel]);
   const summary = useMemo(() => summarize(schedule, trip), [schedule, trip]);
   const day = schedule.days.find((d) => d.date === picked) ?? schedule.days[0];
+  const { active, setActive, jump } = useActiveStop(day?.date ?? "");
 
   if (!ready) return <main className="p-8 text-muted" aria-busy="true">讀取行程中…</main>;
 
   const missing = [!capabilities.places && "營業時間", !capabilities.gemini && "臨時公休"].filter(Boolean).join("和");
-  const side = view === "plan" ? "places" : view;
   const action = "inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-bold disabled:opacity-60";
 
   return (
     <div className="pb-20 lg:pb-8">
       <header className="bg-head text-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-3 py-4 sm:px-6">
+        <div className="mx-auto flex max-w-[100rem] flex-wrap items-center gap-x-6 gap-y-3 px-3 py-4 sm:px-6">
           <div className="min-w-0 flex-1 basis-60">
             <h1 className="truncate text-2xl font-bold">{trip.name || "我的旅程"}</h1>
             <p className="text-sm text-white/80">{fmtDate(trip.startDate)}到{fmtDate(trip.endDate)}，{trip.mode === "drive" ? "自駕" : "大眾運輸"}</p>
@@ -71,7 +73,7 @@ export function Planner() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-7xl px-2 sm:px-6">
+      <div className="mx-auto max-w-[100rem] px-2 sm:px-6">
         <div role="status" aria-live="polite">
           {busy ? (
             <p className="mt-3 rounded-md bg-surface px-3 py-2 text-sm font-bold">{busy}…</p>
@@ -96,39 +98,32 @@ export function Planner() {
           </p>
         )}
 
-        <div className="mt-3 grid gap-4 lg:grid-cols-[24rem_minmax(0,1fr)] lg:items-start">
-          <aside className={`rounded-lg bg-surface p-3 sm:p-4 lg:sticky lg:top-3 lg:block lg:max-h-[calc(100dvh-1.5rem)] lg:overflow-y-auto ${view === "plan" ? "hidden" : ""}`}>
-            <div className="mb-3 hidden grid-cols-2 gap-1 rounded-md bg-sunken p-1 lg:grid">
-              {VIEWS.slice(1).map((v) => (
-                <button key={v.id} type="button" aria-pressed={side === v.id} onClick={() => setView(v.id)}
-                  className={`min-h-9 rounded text-sm font-bold ${side === v.id ? "bg-surface text-accent shadow-sm" : "text-muted"}`}>{v.label}</button>
-              ))}
-            </div>
-            {side === "settings" ? <SettingsPanel /> : <PlacesPanel schedule={schedule} onEdit={(id) => setEditing({ id })} />}
-          </aside>
-
-          <main className={`grid min-w-0 gap-4 lg:grid ${view === "plan" ? "" : "hidden"}`}>
-            <nav aria-label="選擇日期" className="flex gap-2 overflow-x-auto pb-1">
-              {schedule.days.map((d) => {
-                const on = d.date === day?.date;
-                const light = dayLight(d, trip);
-                const count = d.items.filter((i) => i.type === "place").length;
-                return (
-                  <button key={d.date} type="button" aria-current={on ? "date" : undefined} onClick={() => setPicked(d.date)}
-                    className={`min-h-12 min-w-32 flex-1 rounded-md border-2 px-3 py-1.5 text-left ${on ? "border-accent bg-surface" : "border-transparent bg-surface/60 hover:bg-surface"}`}>
-                    <span className="block font-bold whitespace-nowrap">{fmtDate(d.date)}</span>
-                    <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted">
-                      {count > 0 && <LightDot light={light} />}{count ? `${count} 站，${LIGHT_LABEL[light]}` : "沒有安排"}
-                    </span>
-                  </button>
-                );
-              })}
-            </nav>
-            {day && <TripMap day={day} days={schedule.days} onPickDay={setPicked} />}
-            {day && <DayTimeline key={day.date} day={day} days={schedule.days} onEdit={(id) => setEditing({ id })} />}
-            <Unscheduled items={schedule.unscheduled} onEdit={(id) => setEditing({ id })} />
+        <div className="mt-3 flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(26rem,34rem)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr] lg:gap-x-4">
+          <div className="hidden grid-cols-3 gap-1 rounded-lg bg-surface p-1 lg:grid">
+            {VIEWS.map((v) => (
+              <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => setView(v.id)}
+                className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-md text-sm font-bold ${view === v.id ? "bg-accent text-on-accent" : "text-muted hover:bg-sunken"}`}>
+                <v.icon size={16} aria-hidden />{v.label}
+              </button>
+            ))}
+          </div>
+          {view === "plan" && day && <TripRows days={schedule.days} current={day.date} onPick={setPicked} />}
+          {day && (
+            <TripMap day={day} days={schedule.days} active={view === "plan" ? active : null} onPickDay={setPicked}
+              onPickStop={(id) => { setView("plan"); requestAnimationFrame(() => jump(id)); }}
+              className={`!sticky top-0 z-20 lg:top-3 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:block ${view === "plan" ? "" : "hidden"}`} />
+          )}
+          <main className="grid min-w-0 content-start gap-3">
+            {view === "plan" && (
+              <>
+                {day && <DayTimeline key={day.date} day={day} days={schedule.days} sync={{ active, setActive }} onEdit={(id) => setEditing({ id })} />}
+                <Unscheduled items={schedule.unscheduled} onEdit={(id) => setEditing({ id })} />
+              </>
+            )}
+            {view === "places" && <div className="rounded-lg bg-surface p-3 sm:p-4"><PlacesPanel schedule={schedule} onEdit={(id) => setEditing({ id })} /></div>}
+            {view === "settings" && <div className="rounded-lg bg-surface p-3 sm:p-4"><SettingsPanel /></div>}
             <p className="px-1 text-xs text-muted">
-              車程是估計值，當天請以導航為準。沒有 Google 金鑰時，車程來自 <a className="underline" href="https://project-osrm.org/" target="_blank" rel="noreferrer">OSRM</a>，座標來自 <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap 貢獻者</a>。
+              地圖的線只表示先後順序，不是實際道路。車程是估計值，當天請以導航為準。沒有 Google 金鑰時，車程來自 <a className="underline" href="https://project-osrm.org/" target="_blank" rel="noreferrer">OSRM</a>，座標來自 <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap 貢獻者</a>。
             </p>
           </main>
         </div>

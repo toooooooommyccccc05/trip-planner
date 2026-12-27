@@ -8,6 +8,7 @@ import {
   boundsOf, dayStops, fitProjection, focusPoints, LABEL_H, mergeStops, PIN, placeLabels,
   type Bounds, type MapNode, type Placement, type Point, type StopIcon,
 } from "@/lib/day-map";
+import { dayColor } from "@/lib/day-color";
 import { mapStyle } from "@/lib/map-style";
 import type { DaySchedule } from "@/lib/scheduler";
 import { fmtDate } from "@/lib/time";
@@ -18,8 +19,6 @@ const ICONS: Record<StopIcon, LucideIcon> = {
   restaurant: Utensils, attraction: Camera, shopping: ShoppingBag, hotel: BedDouble,
   "flight-arrive": PlaneLanding, "flight-depart": PlaneTakeoff, "car-pickup": KeyRound, "car-return": Car,
 };
-const COLORS = 6;
-const dayColor = (i: number) => `var(--day-${(i % COLORS) + 1})`;
 
 let ruler: CanvasRenderingContext2D | null = null;
 function textWidth(text: string): number {
@@ -48,10 +47,11 @@ interface Pin {
   location: LatLng;
   color: string;
   icon: StopIcon | null;
+  number: string;
   time: string;
   name: string;
   label: boolean;
-  target: { stop?: string; date?: string };
+  target: { stops?: string[]; date?: string };
 }
 interface Route {
   color: string;
@@ -62,7 +62,7 @@ interface Route {
 function oneDay(day: DaySchedule, color: string): { pins: Pin[]; routes: Route[] } {
   const { nodes, path } = mergeStops(dayStops(day).stops);
   return {
-    pins: nodes.map((n: MapNode) => ({ ...n, color, label: true, target: { stop: n.stopId } })),
+    pins: nodes.map((n: MapNode) => ({ ...n, color, label: true, target: { stops: n.stopIds } })),
     routes: [{ color, arrows: true, points: path.map((i) => nodes[i].location) }],
   };
 }
@@ -78,7 +78,7 @@ function allDays(days: DaySchedule[]): { pins: Pin[]; routes: Route[] } {
       const spots = nodes.filter((n) => n.icon !== "hotel" && !n.icon.startsWith("car") && !n.icon.startsWith("flight"));
       const tag = (spots.length ? spots : nodes).reduce<MapNode | null>((a, b) => (!a || far(b.location) > far(a.location) ? b : a), null);
       return nodes.map((n) => ({
-        key: `${days[i].date}-${n.key}`, location: n.location, color: dayColor(i), icon: null,
+        key: `${days[i].date}-${n.key}`, location: n.location, color: dayColor(i), icon: null, number: "",
         time: fmtDate(days[i].date), name: "", label: n === tag, target: { date: days[i].date },
       }));
     }),
@@ -97,47 +97,58 @@ function legPath(a: Point, b: Point) {
   };
 }
 
-export function TripMap({ day, days, onPickDay }: { day: DaySchedule; days: DaySchedule[]; onPickDay: (date: string) => void }) {
+interface TripMapProps {
+  day: DaySchedule;
+  days: DaySchedule[];
+  active: string | null;
+  className?: string;
+  onPickStop: (id: string) => void;
+  onPickDay: (date: string) => void;
+}
+
+export function TripMap({ day, days, active, className = "", onPickStop, onPickDay }: TripMapProps) {
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState(true);
   const index = days.findIndex((d) => d.date === day.date);
   const { pins, routes } = useMemo(() => (all ? allDays(days) : oneDay(day, dayColor(index))), [all, days, day, index]);
   const missing = useMemo(() => (all ? days : [day]).reduce((n, d) => n + dayStops(d).missing, 0), [all, days, day]);
+  const tab = (on: boolean) => `min-h-9 rounded px-3 text-sm font-bold ${on ? "bg-accent text-on-accent" : "text-muted"}`;
 
   return (
-    <section aria-label="行程地圖" className="overflow-hidden rounded-lg bg-surface">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-5">
-        <h2 className="text-lg font-bold">{all ? "全部行程地圖" : `${fmtDate(day.date)} 地圖`}</h2>
-        <div className="flex gap-1 rounded-md bg-sunken p-1">
-          {[false, true].map((v) => (
-            <button key={String(v)} type="button" aria-pressed={all === v} onClick={() => setAll(v)}
-              className={`min-h-9 rounded px-3 text-sm font-bold ${all === v ? "bg-surface text-accent shadow-sm" : "text-muted"}`}>
-              {v ? "全部日期" : "當天"}
-            </button>
-          ))}
-        </div>
-      </div>
+    <section aria-label="行程地圖" className={`relative overflow-hidden rounded-lg bg-surface shadow ${open ? "h-[38dvh]" : "h-12"} lg:h-[calc(100dvh-1.5rem)] ${className}`}>
+      <div className={open ? "" : "max-lg:invisible"}>
       {pins.length ? (
-        <MapCanvas pins={pins} routes={routes} overview={all} title={all ? "全部日期的路線" : `${fmtDate(day.date)} 的路線`}
+        <MapCanvas pins={pins} routes={routes} active={all ? null : active} overview={all} title={all ? "全部日期的路線" : `${fmtDate(day.date)} 的路線`}
           onPick={(t) => {
             if (t.date) {
               onPickDay(t.date);
               setAll(false);
-            } else document.getElementById(`stop-${t.stop}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+            } else if (t.stops) onPickStop(t.stops.find((id) => id !== active) ?? t.stops[0]);
           }} />
       ) : (
-        <p className="px-3 pb-6 text-muted sm:px-5">排好有座標的地點後，這裡會畫出路線。</p>
+        <p className="px-4 pt-16 text-muted">排好有座標的地點後，這裡會畫出路線。</p>
       )}
-      <p className="px-3 py-2 text-xs text-muted sm:px-5">
-        線條只表示先後順序，不是實際道路。{missing > 0 && `有 ${missing} 站沒有座標，沒有畫出來。`}
-        底圖：<a className="underline" href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a>{" "}
-        <a className="underline" href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a>，資料來自{" "}
-        <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
-      </p>
+      </div>
+      <div className="absolute top-1.5 left-1.5 flex gap-1 rounded-md bg-surface p-0.5 shadow">
+        <button type="button" aria-pressed={!all} onClick={() => setAll(false)} className={tab(!all)}>{fmtDate(day.date)}</button>
+        <button type="button" aria-pressed={all} onClick={() => setAll(true)} className={tab(all)}>全部</button>
+      </div>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="absolute top-1.5 right-1.5 min-h-10 rounded-md bg-surface px-3 text-sm font-bold text-muted shadow lg:hidden">
+        {open ? "收起地圖" : "打開地圖"}
+      </button>
+      {open && (
+        <p className="absolute bottom-0 left-0 max-w-[80%] rounded-tr bg-surface/90 px-1.5 py-0.5 text-[11px] text-muted">
+          {missing > 0 && `${missing} 站沒有座標，沒畫出來。`}
+          <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a>{" "}
+          <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a>{" "}
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
+        </p>
+      )}
     </section>
   );
 }
 
-function MapCanvas({ pins, routes, overview, title, onPick }: { pins: Pin[]; routes: Route[]; overview: boolean; title: string; onPick: (t: Pin["target"]) => void }) {
+function MapCanvas({ pins, routes, active, overview, title, onPick }: { pins: Pin[]; routes: Route[]; active: string | null; overview: boolean; title: string; onPick: (t: Pin["target"]) => void }) {
   const frame = useRef<HTMLDivElement>(null);
   const holder = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre | null>(null);
@@ -153,6 +164,9 @@ function MapCanvas({ pins, routes, overview, title, onPick }: { pins: Pin[]; rou
     const points = spot.split("|").map((s) => { const [lat, lng] = s.split(",").map(Number); return { lat, lng }; });
     return { bounds: boundsOf(overview ? points : focusPoints(points)), whole: boundsOf(points) };
   }, [spot, overview]);
+  /** 地圖很小時（手機）只標目前這站的名字，其他只留編號 */
+  const compact = !overview && size !== null && (size.h < 420 || size.w < 420);
+  const isActive = (p: Pin) => active !== null && (p.target.stops?.includes(active) ?? false);
   const pad = size ? Math.min(110, size.w * 0.2) : 60;
 
   useEffect(() => {
@@ -165,9 +179,10 @@ function MapCanvas({ pins, routes, overview, title, onPick }: { pins: Pin[]; rou
 
   const fit = useCallback(
     (m: MapLibre, animate: boolean, area: Bounds = bounds) => {
-      const width = m.getContainer().clientWidth;
+      const { clientWidth: width, clientHeight: height } = m.getContainer();
+      if (height < 120) return; // 收起來了
       const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      m.fitBounds(area, { padding: { top: 56, bottom: 56, left: Math.min(110, width * 0.2), right: Math.min(110, width * 0.2) }, maxZoom: 15, animate: animate && !reduce, duration: 500 });
+      m.fitBounds(area, { padding: { top: 72, bottom: height < 420 ? 48 : 64, left: Math.min(110, width * 0.14), right: Math.min(130, width * 0.18) }, maxZoom: 15, animate: animate && !reduce, duration: 500 });
     },
     [bounds],
   );
@@ -227,6 +242,19 @@ function MapCanvas({ pins, routes, overview, title, onPick }: { pins: Pin[]; rou
     };
   }, [dark]);
 
+  // 讀到的站在畫面外才移動地圖，平常不動，免得捲清單時地圖一直跳
+  const activeAt = pins.find(isActive)?.location;
+  const [lat, lng] = [activeAt?.lat, activeAt?.lng];
+  useEffect(() => {
+    const m = map.current;
+    if (!m || lat === undefined || lng === undefined) return;
+    const { x, y } = m.project([lng, lat]);
+    const { clientWidth: w, clientHeight: h } = m.getContainer();
+    if (x < 24 || y < 56 || x > w - 24 || y > h - 24) {
+      m.panTo([lng, lat], { animate: !matchMedia("(prefers-reduced-motion: reduce)").matches, duration: 400 });
+    }
+  }, [lat, lng]);
+
   const shapes = useMemo(() => {
     if (!size) return null;
     const max = Math.min(190, size.w * 0.3);
@@ -241,14 +269,14 @@ function MapCanvas({ pins, routes, overview, title, onPick }: { pins: Pin[]; rou
   // 拖動時標籤跟著圖示走，停下來才重新安排位置
   const settled = view?.settled ?? -1;
   const [placed, setPlaced] = useState<{ sig: string; list: Placement[] } | null>(null);
-  const sig = `${settled}|${size?.w}x${size?.h}|${pins.map((p) => p.key + p.time + p.name).join()}|${spot}`;
+  const sig = `${settled}|${size?.w}x${size?.h}|${pins.map((p) => p.key + p.time + p.name).join()}|${spot}|${compact ? active : ""}`;
   let placements = placed?.list ?? [];
   if (project && size && shapes && placed?.sig !== sig) {
     const visible = (p: Point) => p.x > 0 && p.y > 0 && p.x < size.w && p.y < size.h;
-    const labelled = pins.flatMap((p, i) => (p.label && visible(project(p.location)) ? [i] : []));
-    const controls = [[size.w - 56, size.h - 136, size.w, size.h]];
+    const labelled = pins.flatMap((p, i) => (p.label && (!compact || isActive(p)) && visible(project(p.location)) ? [i] : []));
+    const controls = [[size.w - 56, size.h - 136, size.w, size.h], [0, 0, 190, 52]];
     const spots = placeLabels(labelled.map((i) => ({ ...project(pins[i].location), w: shapes[i].w })), size.w, size.h, controls);
-    placements = pins.map((_, i) => spots[labelled.indexOf(i)] ?? { dx: 0, dy: 0, lx: 0, ly: 0, leader: false });
+    placements = pins.map((_, i) => spots[labelled.indexOf(i)] ?? { dx: 0, dy: 0, lx: NaN, ly: 0, leader: false });
     setPlaced({ sig, list: placements });
   }
 
@@ -256,10 +284,13 @@ function MapCanvas({ pins, routes, overview, title, onPick }: { pins: Pin[]; rou
     const p = project!(pins[i].location);
     return { x: p.x + (placements[i]?.dx ?? 0), y: p.y + (placements[i]?.dy ?? 0) };
   };
+  const shown = (i: number) => pins[i].label && Number.isFinite(placements[i]?.lx);
+  // 目前這站畫在最上層
+  const order = pins.map((_, i) => i).sort((a, b) => Number(isActive(pins[a])) - Number(isActive(pins[b])));
   const findPin = (l: LatLng, color: string) => pins.findIndex((p) => p.location === l && p.color === color);
 
   return (
-    <div ref={frame} className="relative h-[min(32rem,130vw)] w-full bg-[var(--sea)] sm:h-[32rem]">
+    <div ref={frame} className="absolute inset-0 bg-[var(--sea)]">
       <div ref={holder} aria-hidden className="!absolute inset-0" />
       {project && size && shapes && (
         <svg role="group" aria-label={title} width={size.w} height={size.h} className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -279,30 +310,36 @@ function MapCanvas({ pins, routes, overview, title, onPick }: { pins: Pin[]; rou
             }),
           )}
           {pins.map((p, i) => {
-            if (!p.label || !placements[i]?.leader) return null;
+            if (!shown(i) || !placements[i].leader) return null;
             const c = at(i);
             const o = project(p.location);
             const x = o.x + placements[i].lx;
             return <path key={p.key} d={`M${c.x},${c.y}L${Math.max(x + 8, Math.min(x + shapes[i].w - 8, c.x))},${o.y + placements[i].ly + LABEL_H / 2}`} stroke="var(--ink)" strokeWidth={2} />;
           })}
-          {pins.map((p, i) => {
+          {order.map((i) => {
+            const p = pins[i];
             const c = at(i);
             const o = project(p.location);
-            const Icon = p.icon && ICONS[p.icon];
-            const r = Icon ? PIN : 6;
-            const [x, y] = [o.x + (placements[i]?.lx ?? 0), o.y + (placements[i]?.ly ?? 0)];
+            const on = isActive(p);
+            const Icon = p.icon && !p.number ? ICONS[p.icon] : null;
+            const r = p.icon ? (on ? PIN + 5 : PIN) : 6;
+            const [x, y] = [o.x + placements[i].lx, o.y + placements[i].ly];
             const s = shapes[i];
             return (
               <g key={p.key} className="pointer-events-auto cursor-pointer" onClick={() => onPick(p.target)}>
-                {p.label && <title>{`${p.time} ${p.name}`}</title>}
-                <circle cx={c.x} cy={c.y} r={r} fill={p.color} stroke="var(--surface)" strokeWidth={Icon ? 3 : 2} />
+                <title>{`${p.time} ${p.name}`}</title>
+                {on && <circle cx={c.x} cy={c.y} r={r + 7} fill={p.color} opacity={0.3} />}
+                <circle cx={c.x} cy={c.y} r={r} fill={p.color} stroke="var(--surface)" strokeWidth={p.icon ? 3 : 2} />
                 {Icon && <Icon x={c.x - 9} y={c.y - 9} size={18} color="var(--surface)" aria-hidden />}
-                {p.label && (
+                {p.number && (
+                  <text x={c.x} y={c.y + 5} textAnchor="middle" fontSize={p.number.length > 2 ? 12 : 15} fontWeight={700} fill="var(--surface)">{p.number}</text>
+                )}
+                {shown(i) && (
                   <>
-                    <rect x={x} y={y} width={s.w} height={LABEL_H} rx={6} fill="var(--surface)" stroke={p.color} strokeWidth={2} />
-                    {s.timeW > 0 && <rect x={x} y={y} width={s.timeW} height={LABEL_H} rx={6} fill={p.color} />}
+                    <rect x={x} y={y} width={s.w} height={LABEL_H} rx={6} fill={on ? p.color : "var(--surface)"} stroke={p.color} strokeWidth={2} />
+                    {s.timeW > 0 && !on && <rect x={x} y={y} width={s.timeW} height={LABEL_H} rx={6} fill={p.color} />}
                     <text x={x + 7} y={y + 19} fontSize={14} fontWeight={700} fill="var(--surface)">{p.time}</text>
-                    <text x={x + s.timeW + 7} y={y + 19} fontSize={14} fontWeight={700} fill="var(--ink)">{s.name}</text>
+                    <text x={x + s.timeW + 7} y={y + 19} fontSize={14} fontWeight={700} fill={on ? "var(--surface)" : "var(--ink)"}>{s.name}</text>
                   </>
                 )}
               </g>
@@ -312,12 +349,12 @@ function MapCanvas({ pins, routes, overview, title, onPick }: { pins: Pin[]; rou
       )}
       {view && !failed && (
         <div className="absolute right-2 bottom-2 flex flex-col rounded-md bg-surface shadow">
-          <IconButton label="放大地圖" onClick={() => map.current?.zoomIn()}><Plus size={18} /></IconButton>
-          <IconButton label="縮小地圖" onClick={() => map.current?.zoomOut()}><Minus size={18} /></IconButton>
+          {!compact && <IconButton label="放大地圖" onClick={() => map.current?.zoomIn()}><Plus size={18} /></IconButton>}
+          {!compact && <IconButton label="縮小地圖" onClick={() => map.current?.zoomOut()}><Minus size={18} /></IconButton>}
           <IconButton label="顯示整條路線" onClick={() => map.current && fit(map.current, true, whole)}><LocateFixed size={18} /></IconButton>
         </div>
       )}
-      {failed && <p className="absolute bottom-2 left-2 rounded bg-surface px-2 py-1 text-xs text-muted">底圖載入失敗，先顯示路線</p>}
+      {failed && <p className="absolute bottom-7 left-2 rounded bg-surface px-2 py-1 text-xs text-muted">底圖載入失敗，先顯示路線</p>}
     </div>
   );
 }
