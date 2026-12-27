@@ -115,7 +115,7 @@ export function TripMap({ day, days, active, className = "", onPickStop, onPickD
   const tab = (on: boolean) => `min-h-9 rounded px-3 text-sm font-bold ${on ? "bg-accent text-on-accent" : "text-muted"}`;
 
   return (
-    <section aria-label="行程地圖" className={`relative overflow-hidden rounded-lg bg-surface shadow ${open ? "h-[38dvh]" : "h-12"} lg:h-[calc(100dvh-1.5rem)] ${className}`}>
+    <section aria-label="行程地圖" className={`relative overflow-hidden rounded-lg bg-surface shadow ${open ? "h-[38dvh]" : "h-12"} lg:h-[calc(100dvh-10rem)] ${className}`}>
       <div className={open ? "" : "max-lg:invisible"}>
       {pins.length ? (
         <MapCanvas pins={pins} routes={routes} active={all ? null : active} overview={all} title={all ? "全部日期的路線" : `${fmtDate(day.date)} 的路線`}
@@ -165,7 +165,7 @@ function MapCanvas({ pins, routes, active, overview, title, onPick }: { pins: Pi
     return { bounds: boundsOf(overview ? points : focusPoints(points)), whole: boundsOf(points) };
   }, [spot, overview]);
   /** 地圖很小時（手機）只標目前這站的名字，其他只留編號 */
-  const compact = !overview && size !== null && (size.h < 420 || size.w < 420);
+  const compact = !overview && size !== null && size.h < 420;
   const isActive = (p: Pin) => active !== null && (p.target.stops?.includes(active) ?? false);
   const pad = size ? Math.min(110, size.w * 0.2) : 60;
 

@@ -98,7 +98,7 @@ export function Planner() {
           </p>
         )}
 
-        <div className="mt-3 flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(26rem,34rem)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr] lg:gap-x-4">
+        <div className="mt-3 flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(24rem,5fr)_minmax(0,7fr)] lg:grid-rows-[auto_auto_1fr] lg:gap-x-4">
           <div className="hidden grid-cols-3 gap-1 rounded-lg bg-surface p-1 lg:grid">
             {VIEWS.map((v) => (
               <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => setView(v.id)}
