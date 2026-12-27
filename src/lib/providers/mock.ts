@@ -26,7 +26,7 @@ export function mockClosure(name: string, date: DateStr): ClosureCheck {
   if (!byName.has(name)) {
     return {
       origin: "none", checkedAt, status: "unknown", confidence: "low", sources: [],
-      summary: "還沒設定 Gemini 金鑰，沒有實際搜尋公告",
+      summary: "請點下面的 Google Maps 或 IG 確認當天有沒有開，再勾選確認",
     };
   }
   const mock = { origin: "mock" as const, checkedAt, sources: [] };

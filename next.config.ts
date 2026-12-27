@@ -10,7 +10,10 @@ const isStatic = process.env.STATIC_EXPORT === "1";
 
 const nextConfig: NextConfig = {
   pageExtensions: isStatic ? ["tsx", "ts"] : ["api.ts", "tsx", "ts"],
-  env: { NEXT_PUBLIC_STATIC: isStatic ? "1" : "" },
+  env: {
+    NEXT_PUBLIC_STATIC: isStatic ? "1" : "",
+    NEXT_PUBLIC_BASE_PATH: (isStatic && process.env.BASE_PATH) || "",
+  },
   ...(isStatic
     ? { output: "export" as const, basePath: process.env.BASE_PATH || undefined }
     : {}),

@@ -87,7 +87,7 @@ function EventStop({ item }: { item: EventItem }) {
   const { setNodeRef, transform, transition } = useSortable({ id: item.id, disabled: { draggable: true } });
   const Icon = EVENT_ICON[item.event.kind];
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }}>
+    <li id={`stop-${item.id}`} ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className="scroll-mt-4">
       <LegRow leg={item.leg} wait={item.wait} waitReason={item.waitReason} />
       <Row time={<Time>{fmt(item.start)}</Time>} marker={<Icon size={20} className="text-accent" aria-hidden />}>
         <div className="rounded-md border-l-4 border-accent bg-sunken px-3 py-2">
@@ -154,7 +154,7 @@ function PlaceStop({ item, day, days, index, onMove, onEdit }: StopProps) {
   const { closure } = status;
 
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={isDragging ? "relative z-20 opacity-80" : ""}>
+    <li id={`stop-${item.id}`} ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={`scroll-mt-4 ${isDragging ? "relative z-20 opacity-80" : ""}`}>
       <LegRow leg={item.leg} wait={item.wait} waitReason={item.waitReason} />
       <Row time={<Time>{fmt(item.start)}</Time>} marker={<span className="flex size-6 items-center justify-center rounded-full border-2 border-accent text-xs font-bold text-accent">{index}</span>}>
         <article className="rounded-md border border-rule bg-surface">

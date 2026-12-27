@@ -1,0 +1,323 @@
+"use client";
+
+import "maplibre-gl/dist/maplibre-gl.css";
+import { BedDouble, Camera, Car, KeyRound, LocateFixed, Minus, PlaneLanding, PlaneTakeoff, Plus, ShoppingBag, Utensils, type LucideIcon } from "lucide-react";
+import type { Map as MapLibre } from "maplibre-gl";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  boundsOf, dayStops, fitProjection, focusPoints, LABEL_H, mergeStops, PIN, placeLabels,
+  type Bounds, type MapNode, type Placement, type Point, type StopIcon,
+} from "@/lib/day-map";
+import { mapStyle } from "@/lib/map-style";
+import type { DaySchedule } from "@/lib/scheduler";
+import { fmtDate } from "@/lib/time";
+import type { LatLng } from "@/types";
+import { IconButton } from "./ui";
+
+const ICONS: Record<StopIcon, LucideIcon> = {
+  restaurant: Utensils, attraction: Camera, shopping: ShoppingBag, hotel: BedDouble,
+  "flight-arrive": PlaneLanding, "flight-depart": PlaneTakeoff, "car-pickup": KeyRound, "car-return": Car,
+};
+const COLORS = 6;
+const dayColor = (i: number) => `var(--day-${(i % COLORS) + 1})`;
+
+let ruler: CanvasRenderingContext2D | null = null;
+function textWidth(text: string): number {
+  ruler ??= document.createElement("canvas").getContext("2d");
+  if (!ruler) return text.length * 14;
+  ruler.font = `700 14px ${getComputedStyle(document.body).fontFamily}`;
+  return Math.ceil(ruler.measureText(text).width);
+}
+function shorten(text: string, max: number): string {
+  if (textWidth(text) <= max) return text;
+  const chars = [...text];
+  while (chars.length > 1 && textWidth(`${chars.join("")}…`) > max) chars.pop();
+  return `${chars.join("").trimEnd()}…`;
+}
+
+const darkQuery = "(prefers-color-scheme: dark)";
+const subscribeDark = (cb: () => void) => {
+  const m = matchMedia(darkQuery);
+  m.addEventListener("change", cb);
+  return () => m.removeEventListener("change", cb);
+};
+const useDark = () => useSyncExternalStore(subscribeDark, () => matchMedia(darkQuery).matches, () => false);
+
+interface Pin {
+  key: string;
+  location: LatLng;
+  color: string;
+  icon: StopIcon | null;
+  time: string;
+  name: string;
+  label: boolean;
+  target: { stop?: string; date?: string };
+}
+interface Route {
+  color: string;
+  points: LatLng[];
+  arrows: boolean;
+}
+
+function oneDay(day: DaySchedule, color: string): { pins: Pin[]; routes: Route[] } {
+  const { nodes, path } = mergeStops(dayStops(day).stops);
+  return {
+    pins: nodes.map((n: MapNode) => ({ ...n, color, label: true, target: { stop: n.stopId } })),
+    routes: [{ color, arrows: true, points: path.map((i) => nodes[i].location) }],
+  };
+}
+
+/** 全部日期：每天一個顏色，只在離中心最遠的那站標日期，避免字擠成一團 */
+function allDays(days: DaySchedule[]): { pins: Pin[]; routes: Route[] } {
+  const merged = days.map((d) => mergeStops(dayStops(d).stops));
+  const every = merged.flatMap((m) => m.nodes.map((n) => n.location));
+  const mid = { lat: every.reduce((s, p) => s + p.lat, 0) / every.length, lng: every.reduce((s, p) => s + p.lng, 0) / every.length };
+  const far = (p: LatLng) => Math.hypot(p.lat - mid.lat, p.lng - mid.lng);
+  return {
+    pins: merged.flatMap(({ nodes }, i) => {
+      const spots = nodes.filter((n) => n.icon !== "hotel" && !n.icon.startsWith("car") && !n.icon.startsWith("flight"));
+      const tag = (spots.length ? spots : nodes).reduce<MapNode | null>((a, b) => (!a || far(b.location) > far(a.location) ? b : a), null);
+      return nodes.map((n) => ({
+        key: `${days[i].date}-${n.key}`, location: n.location, color: dayColor(i), icon: null,
+        time: fmtDate(days[i].date), name: "", label: n === tag, target: { date: days[i].date },
+      }));
+    }),
+    routes: merged.map(({ nodes, path }, i) => ({ color: dayColor(i), arrows: false, points: path.map((k) => nodes[k].location) })),
+  };
+}
+
+function legPath(a: Point, b: Point) {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const [cx, cy] = [(a.x + b.x) / 2 - dy * 0.14, (a.y + b.y) / 2 + dx * 0.14];
+  return {
+    d: `M${a.x},${a.y}Q${cx},${cy} ${b.x},${b.y}`,
+    mid: { x: (a.x + 2 * cx + b.x) / 4, y: (a.y + 2 * cy + b.y) / 4 },
+    angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+    length: Math.hypot(dx, dy),
+  };
+}
+
+export function TripMap({ day, days, onPickDay }: { day: DaySchedule; days: DaySchedule[]; onPickDay: (date: string) => void }) {
+  const [all, setAll] = useState(false);
+  const index = days.findIndex((d) => d.date === day.date);
+  const { pins, routes } = useMemo(() => (all ? allDays(days) : oneDay(day, dayColor(index))), [all, days, day, index]);
+  const missing = useMemo(() => (all ? days : [day]).reduce((n, d) => n + dayStops(d).missing, 0), [all, days, day]);
+
+  return (
+    <section aria-label="行程地圖" className="overflow-hidden rounded-lg bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-5">
+        <h2 className="text-lg font-bold">{all ? "全部行程地圖" : `${fmtDate(day.date)} 地圖`}</h2>
+        <div className="flex gap-1 rounded-md bg-sunken p-1">
+          {[false, true].map((v) => (
+            <button key={String(v)} type="button" aria-pressed={all === v} onClick={() => setAll(v)}
+              className={`min-h-9 rounded px-3 text-sm font-bold ${all === v ? "bg-surface text-accent shadow-sm" : "text-muted"}`}>
+              {v ? "全部日期" : "當天"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {pins.length ? (
+        <MapCanvas pins={pins} routes={routes} overview={all} title={all ? "全部日期的路線" : `${fmtDate(day.date)} 的路線`}
+          onPick={(t) => {
+            if (t.date) {
+              onPickDay(t.date);
+              setAll(false);
+            } else document.getElementById(`stop-${t.stop}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }} />
+      ) : (
+        <p className="px-3 pb-6 text-muted sm:px-5">排好有座標的地點後，這裡會畫出路線。</p>
+      )}
+      <p className="px-3 py-2 text-xs text-muted sm:px-5">
+        線條只表示先後順序，不是實際道路。{missing > 0 && `有 ${missing} 站沒有座標，沒有畫出來。`}
+        底圖：<a className="underline" href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a>{" "}
+        <a className="underline" href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a>，資料來自{" "}
+        <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
+      </p>
+    </section>
+  );
+}
+
+function MapCanvas({ pins, routes, overview, title, onPick }: { pins: Pin[]; routes: Route[]; overview: boolean; title: string; onPick: (t: Pin["target"]) => void }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const holder = useRef<HTMLDivElement>(null);
+  const map = useRef<MapLibre | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  /** 底圖目前的投影；null 代表底圖還沒好，用內建投影先畫路線 */
+  const [view, setView] = useState<{ project: (p: LatLng) => Point; settled: number } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const dark = useDark();
+
+  // 只有站點位置真的變了才重新對準，改停留時間之類的不會打斷使用者縮放
+  const spot = pins.map((p) => `${p.location.lat},${p.location.lng}`).join("|");
+  const { bounds, whole } = useMemo((): { bounds: Bounds; whole: Bounds } => {
+    const points = spot.split("|").map((s) => { const [lat, lng] = s.split(",").map(Number); return { lat, lng }; });
+    return { bounds: boundsOf(overview ? points : focusPoints(points)), whole: boundsOf(points) };
+  }, [spot, overview]);
+  const pad = size ? Math.min(110, size.w * 0.2) : 60;
+
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const fit = useCallback(
+    (m: MapLibre, animate: boolean, area: Bounds = bounds) => {
+      const width = m.getContainer().clientWidth;
+      const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      m.fitBounds(area, { padding: { top: 56, bottom: 56, left: Math.min(110, width * 0.2), right: Math.min(110, width * 0.2) }, maxZoom: 15, animate: animate && !reduce, duration: 500 });
+    },
+    [bounds],
+  );
+  const fitRef = useRef(fit);
+  useEffect(() => {
+    fitRef.current = fit;
+    if (map.current) fit(map.current, true);
+  }, [fit]);
+
+  useEffect(() => {
+    let gone = false;
+    let made: MapLibre | null = null;
+    import("maplibre-gl")
+      .then((lib) => {
+        if (gone || !holder.current) return;
+        lib.setWorkerUrl(new URL(`${process.env.NEXT_PUBLIC_BASE_PATH}/maplibre-gl-worker.mjs`, location.origin).href);
+        const m = new lib.Map({
+          container: holder.current,
+          style: mapStyle(dark),
+          attributionControl: false, // 出處寫在地圖下方
+          cooperativeGestures: true, // 手機單指滑動是捲頁面，不會卡在地圖上
+          dragRotate: false,
+          pitchWithRotate: false,
+          localIdeographFontFamily: '"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif',
+          locale: {
+            "CooperativeGesturesHandler.WindowsHelpText": "按住 Ctrl 再滾動滑鼠，可以縮放地圖",
+            "CooperativeGesturesHandler.MacHelpText": "按住 ⌘ 再滾動，可以縮放地圖",
+            "CooperativeGesturesHandler.MobileHelpText": "用兩指移動地圖",
+          },
+        });
+        made = m;
+        map.current = m;
+        m.touchZoomRotate.disableRotation();
+        fitRef.current(m, false);
+        const project = (p: LatLng) => {
+          const { x, y } = m.project([p.lng, p.lat]);
+          return { x, y };
+        };
+        let settled = 0;
+        const update = (done: boolean) => {
+          if (done) settled++;
+          setView({ project: (p) => project(p), settled });
+        };
+        m.on("move", () => update(false));
+        m.on("moveend", () => update(true));
+        m.on("resize", () => fitRef.current(m, false));
+        m.once("load", () => { setFailed(false); update(true); });
+        m.on("error", () => { if (!m.isStyleLoaded()) setFailed(true); });
+        update(true);
+      })
+      .catch(() => setFailed(true)); // 沒有 WebGL：只畫路線
+    return () => {
+      gone = true;
+      made?.remove();
+      map.current = null;
+      setView(null);
+    };
+  }, [dark]);
+
+  const shapes = useMemo(() => {
+    if (!size) return null;
+    const max = Math.min(190, size.w * 0.3);
+    return pins.map((p) => {
+      const name = p.name ? shorten(p.name, max) : "";
+      const timeW = p.time ? textWidth(p.time) + 14 : 0;
+      return { name, timeW, w: timeW + (name ? textWidth(name) + 14 : 0) };
+    });
+  }, [pins, size]);
+
+  const project = useMemo(() => view?.project ?? (size ? fitProjection(bounds, size.w, size.h, pad) : null), [view, size, bounds, pad]);
+  // 拖動時標籤跟著圖示走，停下來才重新安排位置
+  const settled = view?.settled ?? -1;
+  const [placed, setPlaced] = useState<{ sig: string; list: Placement[] } | null>(null);
+  const sig = `${settled}|${size?.w}x${size?.h}|${pins.map((p) => p.key + p.time + p.name).join()}|${spot}`;
+  let placements = placed?.list ?? [];
+  if (project && size && shapes && placed?.sig !== sig) {
+    const visible = (p: Point) => p.x > 0 && p.y > 0 && p.x < size.w && p.y < size.h;
+    const labelled = pins.flatMap((p, i) => (p.label && visible(project(p.location)) ? [i] : []));
+    const controls = [[size.w - 56, size.h - 136, size.w, size.h]];
+    const spots = placeLabels(labelled.map((i) => ({ ...project(pins[i].location), w: shapes[i].w })), size.w, size.h, controls);
+    placements = pins.map((_, i) => spots[labelled.indexOf(i)] ?? { dx: 0, dy: 0, lx: 0, ly: 0, leader: false });
+    setPlaced({ sig, list: placements });
+  }
+
+  const at = (i: number): Point => {
+    const p = project!(pins[i].location);
+    return { x: p.x + (placements[i]?.dx ?? 0), y: p.y + (placements[i]?.dy ?? 0) };
+  };
+  const findPin = (l: LatLng, color: string) => pins.findIndex((p) => p.location === l && p.color === color);
+
+  return (
+    <div ref={frame} className="relative h-[min(32rem,130vw)] w-full bg-[var(--sea)] sm:h-[32rem]">
+      <div ref={holder} aria-hidden className="!absolute inset-0" />
+      {project && size && shapes && (
+        <svg role="group" aria-label={title} width={size.w} height={size.h} className="pointer-events-none absolute inset-0 overflow-hidden">
+          {routes.flatMap((r, ri) =>
+            r.points.slice(1).map((to, k) => {
+              const leg = legPath(at(findPin(r.points[k], r.color)), at(findPin(to, r.color)));
+              const width = r.arrows ? 5 : 3.5;
+              return (
+                <g key={`${ri}-${k}`}>
+                  <path d={leg.d} fill="none" stroke="var(--surface)" strokeWidth={width + 4} strokeLinecap="round" />
+                  <path d={leg.d} fill="none" stroke={r.color} strokeWidth={width} strokeLinecap="round" />
+                  {r.arrows && leg.length > 62 && (
+                    <path d="M-8,-9L10,0L-8,9Z" transform={`translate(${leg.mid.x} ${leg.mid.y}) rotate(${leg.angle})`} fill={r.color} stroke="var(--surface)" strokeWidth={2} />
+                  )}
+                </g>
+              );
+            }),
+          )}
+          {pins.map((p, i) => {
+            if (!p.label || !placements[i]?.leader) return null;
+            const c = at(i);
+            const o = project(p.location);
+            const x = o.x + placements[i].lx;
+            return <path key={p.key} d={`M${c.x},${c.y}L${Math.max(x + 8, Math.min(x + shapes[i].w - 8, c.x))},${o.y + placements[i].ly + LABEL_H / 2}`} stroke="var(--ink)" strokeWidth={2} />;
+          })}
+          {pins.map((p, i) => {
+            const c = at(i);
+            const o = project(p.location);
+            const Icon = p.icon && ICONS[p.icon];
+            const r = Icon ? PIN : 6;
+            const [x, y] = [o.x + (placements[i]?.lx ?? 0), o.y + (placements[i]?.ly ?? 0)];
+            const s = shapes[i];
+            return (
+              <g key={p.key} className="pointer-events-auto cursor-pointer" onClick={() => onPick(p.target)}>
+                {p.label && <title>{`${p.time} ${p.name}`}</title>}
+                <circle cx={c.x} cy={c.y} r={r} fill={p.color} stroke="var(--surface)" strokeWidth={Icon ? 3 : 2} />
+                {Icon && <Icon x={c.x - 9} y={c.y - 9} size={18} color="var(--surface)" aria-hidden />}
+                {p.label && (
+                  <>
+                    <rect x={x} y={y} width={s.w} height={LABEL_H} rx={6} fill="var(--surface)" stroke={p.color} strokeWidth={2} />
+                    {s.timeW > 0 && <rect x={x} y={y} width={s.timeW} height={LABEL_H} rx={6} fill={p.color} />}
+                    <text x={x + 7} y={y + 19} fontSize={14} fontWeight={700} fill="var(--surface)">{p.time}</text>
+                    <text x={x + s.timeW + 7} y={y + 19} fontSize={14} fontWeight={700} fill="var(--ink)">{s.name}</text>
+                  </>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      )}
+      {view && !failed && (
+        <div className="absolute right-2 bottom-2 flex flex-col rounded-md bg-surface shadow">
+          <IconButton label="放大地圖" onClick={() => map.current?.zoomIn()}><Plus size={18} /></IconButton>
+          <IconButton label="縮小地圖" onClick={() => map.current?.zoomOut()}><Minus size={18} /></IconButton>
+          <IconButton label="顯示整條路線" onClick={() => map.current && fit(map.current, true, whole)}><LocateFixed size={18} /></IconButton>
+        </div>
+      )}
+      {failed && <p className="absolute bottom-2 left-2 rounded bg-surface px-2 py-1 text-xs text-muted">底圖載入失敗，先顯示路線</p>}
+    </div>
+  );
+}

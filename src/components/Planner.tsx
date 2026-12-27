@@ -11,6 +11,7 @@ import { fmtDate, fmtDuration } from "@/lib/time";
 import { DayTimeline } from "./DayTimeline";
 import { PlaceForm } from "./PlaceForm";
 import { PlacesPanel } from "./PlacesPanel";
+import { TripMap } from "./TripMap";
 import { SettingsPanel } from "./SettingsPanel";
 import { Unscheduled } from "./Unscheduled";
 import { IconButton, LIGHT_LABEL, LightDot } from "./ui";
@@ -90,8 +91,8 @@ export function Planner() {
         </div>
         {missing && (
           <p className="mt-3 px-1 text-sm text-muted">
-            還沒設定金鑰，{missing}不會實際上網查。
-            <button type="button" className="ml-1 min-h-8 font-bold text-accent underline underline-offset-4" onClick={() => setView("settings")}>去設定</button>
+            沒有設定金鑰，{missing}不會自動查。請用每站的 Google Maps、IG、FB 按鈕看當天有沒有開，再勾選「我已確認當天有營業」。
+            <button type="button" className="ml-1 min-h-8 font-bold text-accent underline underline-offset-4" onClick={() => setView("settings")}>設定金鑰</button>
           </p>
         )}
 
@@ -123,6 +124,7 @@ export function Planner() {
                 );
               })}
             </nav>
+            {day && <TripMap day={day} days={schedule.days} onPickDay={setPicked} />}
             {day && <DayTimeline key={day.date} day={day} days={schedule.days} onEdit={(id) => setEditing({ id })} />}
             <Unscheduled items={schedule.unscheduled} onEdit={(id) => setEditing({ id })} />
             <p className="px-1 text-xs text-muted">
