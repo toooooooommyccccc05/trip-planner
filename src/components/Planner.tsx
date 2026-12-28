@@ -85,7 +85,7 @@ export function Planner() {
           ) : null}
           {undoable && !busy && (
             <div className="fixed inset-x-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center gap-1 rounded-md bg-head py-1 pr-1 pl-4 text-sm text-white shadow-lg lg:bottom-4">
-              <p className="min-w-0 flex-1 truncate">{undoable.label}</p>
+              <p className="min-w-0 flex-1">{undoable.label}</p>
               <button type="button" onClick={undo} className="inline-flex min-h-10 items-center gap-1.5 rounded px-3 font-bold hover:bg-white/15"><Undo2 size={16} aria-hidden />復原</button>
               <IconButton label="關閉訊息" className="!text-white hover:!bg-white/15" onClick={() => setState({ undo: null })}><X size={16} /></IconButton>
             </div>
@@ -114,7 +114,7 @@ export function Planner() {
               onPickStop={(id) => { setView("plan"); requestAnimationFrame(() => jump(id)); }}
               className={`!sticky top-0 z-20 lg:top-3 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:block ${view === "plan" ? "" : "hidden"}`} />
           )}
-          <main className="grid min-w-0 content-start gap-3">
+          <main className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3">
             {view === "plan" && (
               <>
                 {day && <DayTimeline key={day.date} day={day} days={schedule.days} sync={{ active, setActive }} onEdit={(id) => setEditing({ id })} />}

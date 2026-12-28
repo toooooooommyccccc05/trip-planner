@@ -18,7 +18,8 @@ import { useApp } from "@/lib/store";
 import { diffDays, fmt, fmtDate, fmtDuration, todayIn } from "@/lib/time";
 import type { DateStr, HotelAnchor, Place, Trip } from "@/types";
 import { dayColor } from "@/lib/day-color";
-import { Button, DeleteButton, IconButton, LightChip, Select } from "./ui";
+import { DateSelect } from "./DateSelect";
+import { Button, DeleteButton, IconButton, LightChip } from "./ui";
 
 const LEG_ICON = { drive: Car, taxi: CarTaxiFront, transit: TrainFront };
 const LEG_NAME = { drive: "開車", taxi: "計程車", transit: "大眾運輸" };
@@ -237,36 +238,27 @@ function PlaceStop({ item, day, days, index, color, sync, onMove, onEdit }: Stop
               </label>
               <PlaceLinks place={place} mode={trip.mode} />
             </div>
-            <div className="relative border-t border-rule">
-            <details className="group">
-              <summary className="mr-20 flex min-h-10 cursor-pointer items-center gap-1 text-muted hover:text-ink">
+            <details className="group border-t border-rule">
+              <summary className="flex min-h-10 cursor-pointer items-center gap-1 text-muted hover:text-ink">
                 <ChevronDown size={16} aria-hidden className="transition-transform group-open:rotate-180" />
-                {place.note ? <span className="min-w-0 truncate">備註：{place.note}</span> : "改日期、編輯、重查"}
+                {place.note ? <span className="min-w-0 truncate">備註：{place.note}</span> : "編輯、重查"}
               </summary>
               <div className="space-y-2 pb-1">
                 {closure && closure.origin === "gemini" && <ClosureDetail closure={closure} date={day.date} trip={trip} />}
                 {place.note && <p className="text-muted">備註：{place.note}</p>}
-
-            <div className="flex flex-wrap items-center gap-1">
-              <Select
-                aria-label={`把 ${place.name} 移到別天`}
-                className="!w-auto !px-1.5"
-                value={day.date}
-                onChange={(e) => movePlace(place, e.target.value || null)}
-              >
-                {days.map((d) => <option key={d.date} value={d.date}>{fmtDate(d.date)}</option>)}
-                <option value="">待安排</option>
-              </Select>
-              <button type="button" className="inline-flex min-h-10 items-center gap-1.5 rounded px-2 text-muted hover:text-ink" onClick={() => onEdit(place.id)}>
-                <Pencil size={15} className="hidden sm:block" aria-hidden /> 編輯
-              </button>
-              <button type="button" disabled={busy !== null} className="inline-flex min-h-10 items-center gap-1.5 rounded px-2 text-muted hover:text-ink disabled:opacity-50" title="不用快取，重新查這一站" onClick={() => recheckPlace(place, day.date)}>
-                <RefreshCw size={15} className="hidden sm:block" aria-hidden /> 重查
-              </button>
-            </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  <button type="button" className="inline-flex min-h-10 items-center gap-1.5 rounded px-2 text-muted hover:text-ink" onClick={() => onEdit(place.id)}>
+                    <Pencil size={15} className="hidden sm:block" aria-hidden /> 編輯
+                  </button>
+                  <button type="button" disabled={busy !== null} className="inline-flex min-h-10 items-center gap-1.5 rounded px-2 text-muted hover:text-ink disabled:opacity-50" title="不用快取，重新查這一站" onClick={() => recheckPlace(place, day.date)}>
+                    <RefreshCw size={15} className="hidden sm:block" aria-hidden /> 重查
+                  </button>
+                </div>
               </div>
             </details>
-            <DeleteButton name={place.name} onClick={() => removePlace(place)} className="absolute top-0 -right-2" />
+            <div className="flex items-center justify-between gap-2">
+              <DateSelect place={place} value={day.date} dates={days.map((d) => d.date)} />
+              <DeleteButton name={place.name} onClick={() => removePlace(place)} className="-mr-2" />
             </div>
           </div>
         </article>

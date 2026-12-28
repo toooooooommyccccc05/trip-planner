@@ -221,21 +221,35 @@ export function setConfirmed(placeId: string, date: DateStr, value: boolean) {
   });
 }
 
-/** date 為 null 代表移到待安排 */
 export function removePlace(place: Pick<Place, "id" | "name">) {
   updateTrip((t) => ({ ...t, places: t.places.filter((p) => p.id !== place.id) }), `已刪除「${place.name}」`);
 }
 
+/** 把地點從原本的日子拿出來。指定日期的地點被手動移到別天時，以最新的決定為準 */
+function takeOut(t: Trip, id: string, date: DateStr | null): Trip {
+  return {
+    ...t,
+    places: t.places.map((p) => (p.id === id && date && p.fixedDate && p.fixedDate !== date ? { ...p, fixedDate: undefined, reservedTime: undefined } : p)),
+    plan: Object.fromEntries(Object.entries(t.plan).map(([d, seq]) => [d, seq.filter((x) => x !== id)])),
+  };
+}
+
+const movedLabel = (place: Place, date: DateStr | null) => `已把「${place.name}」移到${date ? ` ${fmtDate(date)}` : "待安排"}`;
+
+/** 移到某天，自動挑最順路的位置；date 為 null 代表移到待安排 */
 export function movePlace(place: Place, date: DateStr | null) {
   updateTrip((t) => {
-    // 指定日期的地點被手動移到別天：以最新的決定為準
-    const places = t.places.map((p) =>
-      p.id === place.id && date && p.fixedDate && p.fixedDate !== date ? { ...p, fixedDate: undefined, reservedTime: undefined } : p,
-    );
-    const plan = Object.fromEntries(Object.entries(t.plan).map(([d, seq]) => [d, seq.filter((id) => id !== place.id)]));
-    const next = { ...t, places, plan };
-    return date ? { ...next, plan: { ...plan, [date]: bestInsert(next, place.id, date, currentLookup(t)) } } : next;
-  }, `已把「${place.name}」移到${date ? ` ${fmtDate(date)}` : "待安排"}`);
+    const next = takeOut(t, place.id, date);
+    return date ? { ...next, plan: { ...next.plan, [date]: bestInsert(next, place.id, date, currentLookup(t)) } } : next;
+  }, movedLabel(place, date));
+}
+
+/** 移到某天的指定順序 */
+export function placeAt(place: Place, date: DateStr, seq: string[]) {
+  updateTrip((t) => {
+    const next = takeOut(t, place.id, date);
+    return { ...next, plan: { ...next.plan, [date]: seq } };
+  }, getState().trip.plan[date]?.includes(place.id) ? `已調整「${place.name}」的順序` : movedLabel(place, date));
 }
 
 export function reorderDay(date: DateStr, seq: string[]) {
