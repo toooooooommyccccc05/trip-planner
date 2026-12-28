@@ -1,5 +1,6 @@
 "use client";
 
+import { Trash2 } from "lucide-react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
 import type { Light } from "@/types";
 
@@ -29,6 +30,15 @@ export function IconButton({ label, className = "", ...rest }: ButtonHTMLAttribu
       {...rest}
       className={`inline-flex size-10 shrink-0 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink disabled:opacity-30 ${className}`}
     />
+  );
+}
+
+export function DeleteButton({ name, className = "", onClick }: { name: string; className?: string; onClick: () => void }) {
+  return (
+    <button type="button" aria-label={`刪除 ${name}`} onClick={onClick}
+      className={`inline-flex min-h-10 items-center gap-1.5 rounded px-2 text-sm font-bold text-bad hover:bg-bad-bg ${className}`}>
+      <Trash2 size={16} aria-hidden />刪除
+    </button>
   );
 }
 

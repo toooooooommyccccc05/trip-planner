@@ -222,6 +222,10 @@ export function setConfirmed(placeId: string, date: DateStr, value: boolean) {
 }
 
 /** date 為 null 代表移到待安排 */
+export function removePlace(place: Pick<Place, "id" | "name">) {
+  updateTrip((t) => ({ ...t, places: t.places.filter((p) => p.id !== place.id) }), `已刪除「${place.name}」`);
+}
+
 export function movePlace(place: Place, date: DateStr | null) {
   updateTrip((t) => {
     // 指定日期的地點被手動移到別天：以最新的決定為準

@@ -84,9 +84,10 @@ export function Planner() {
             </div>
           ) : null}
           {undoable && !busy && (
-            <div className="mt-3 flex items-center justify-between gap-2 rounded-md bg-surface py-1 pr-1 pl-3 text-sm">
-              <p>{undoable.label}</p>
-              <button type="button" onClick={undo} className="inline-flex min-h-10 items-center gap-1.5 rounded px-3 font-bold text-accent hover:bg-sunken"><Undo2 size={16} aria-hidden />復原</button>
+            <div className="fixed inset-x-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center gap-1 rounded-md bg-head py-1 pr-1 pl-4 text-sm text-white shadow-lg lg:bottom-4">
+              <p className="min-w-0 flex-1 truncate">{undoable.label}</p>
+              <button type="button" onClick={undo} className="inline-flex min-h-10 items-center gap-1.5 rounded px-3 font-bold hover:bg-white/15"><Undo2 size={16} aria-hidden />復原</button>
+              <IconButton label="關閉訊息" className="!text-white hover:!bg-white/15" onClick={() => setState({ undo: null })}><X size={16} /></IconButton>
             </div>
           )}
           {saveError && <p className="mt-3 rounded-md bg-bad-bg px-3 py-2 text-sm text-bad">瀏覽器存不了檔（可能是私密視窗）。離開前請到設定匯出備份。</p>}

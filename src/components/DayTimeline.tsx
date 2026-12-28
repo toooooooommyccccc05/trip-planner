@@ -9,7 +9,7 @@ import {
   ArrowDown, ArrowUp, BedDouble, Car, CarTaxiFront, ChevronDown, Clock, GripVertical, KeyRound, Pencil, PlaneLanding, PlaneTakeoff, RefreshCw, Route, TrainFront,
 } from "lucide-react";
 import { useId, type ReactNode } from "react";
-import { currentLookup, movePlace, recheckPlace, reorderDay, setConfirmed } from "@/lib/actions";
+import { currentLookup, movePlace, recheckPlace, removePlace, reorderDay, setConfirmed } from "@/lib/actions";
 import { describeDay } from "@/lib/hours";
 import { dayRouteUrls, mapsSearchUrl, navigateUrl, socialUrl } from "@/lib/links";
 import { suggestDays, type DaySchedule, type EventItem, type Leg, type PlaceItem, type ScheduleItem } from "@/lib/scheduler";
@@ -18,7 +18,7 @@ import { useApp } from "@/lib/store";
 import { diffDays, fmt, fmtDate, fmtDuration, todayIn } from "@/lib/time";
 import type { DateStr, HotelAnchor, Place, Trip } from "@/types";
 import { dayColor } from "@/lib/day-color";
-import { Button, IconButton, LightChip, Select } from "./ui";
+import { Button, DeleteButton, IconButton, LightChip, Select } from "./ui";
 
 const LEG_ICON = { drive: Car, taxi: CarTaxiFront, transit: TrainFront };
 const LEG_NAME = { drive: "開車", taxi: "計程車", transit: "大眾運輸" };
@@ -237,8 +237,9 @@ function PlaceStop({ item, day, days, index, color, sync, onMove, onEdit }: Stop
               </label>
               <PlaceLinks place={place} mode={trip.mode} />
             </div>
-            <details className="group border-t border-rule">
-              <summary className="flex min-h-10 cursor-pointer items-center gap-1 text-muted hover:text-ink">
+            <div className="relative border-t border-rule">
+            <details className="group">
+              <summary className="mr-20 flex min-h-10 cursor-pointer items-center gap-1 text-muted hover:text-ink">
                 <ChevronDown size={16} aria-hidden className="transition-transform group-open:rotate-180" />
                 {place.note ? <span className="min-w-0 truncate">備註：{place.note}</span> : "改日期、編輯、重查"}
               </summary>
@@ -265,6 +266,8 @@ function PlaceStop({ item, day, days, index, color, sync, onMove, onEdit }: Stop
             </div>
               </div>
             </details>
+            <DeleteButton name={place.name} onClick={() => removePlace(place)} className="absolute top-0 -right-2" />
+            </div>
           </div>
         </article>
       </Row>

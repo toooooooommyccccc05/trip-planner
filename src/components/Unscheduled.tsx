@@ -1,12 +1,12 @@
 "use client";
 
 import { Pencil } from "lucide-react";
-import { movePlace } from "@/lib/actions";
+import { movePlace, removePlace } from "@/lib/actions";
 import { closedWeekdays } from "@/lib/hours";
 import type { Unscheduled as Item } from "@/lib/scheduler";
 import { fmtDate } from "@/lib/time";
 import { PlaceLinks } from "./DayTimeline";
-import { Button } from "./ui";
+import { Button, DeleteButton } from "./ui";
 
 export function Unscheduled({ items, onEdit }: { items: Item[]; onEdit: (id: string) => void }) {
   if (!items.length) return null;
@@ -34,6 +34,7 @@ export function Unscheduled({ items, onEdit }: { items: Item[]; onEdit: (id: str
               <button type="button" className="inline-flex min-h-10 items-center gap-1.5 text-sm text-muted hover:text-ink" onClick={() => onEdit(place.id)}>
                 <Pencil size={15} aria-hidden /> 編輯
               </button>
+              <DeleteButton name={place.name} onClick={() => removePlace(place)} />
             </div>
           </li>
         ))}

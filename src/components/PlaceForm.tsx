@@ -2,10 +2,10 @@
 
 import { Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { savePlace } from "@/lib/actions";
+import { removePlace, savePlace } from "@/lib/actions";
 import { parseLatLng, parseMapsName } from "@/lib/geo";
 import { hoursToText, parseHoursText } from "@/lib/hours";
-import { newId, updateTrip } from "@/lib/store";
+import { newId } from "@/lib/store";
 import { dateRange, fmtDate, weekdayName } from "@/lib/time";
 import type { Category, Interval, MealSlot, Place, Trip } from "@/types";
 import { LocationField } from "./LocationField";
@@ -62,7 +62,7 @@ export function PlaceForm({ place, trip, onClose }: { place: Place | null; trip:
     onClose();
   };
   const remove = () => {
-    updateTrip((t) => ({ ...t, places: t.places.filter((x) => x.id !== p.id) }), `已刪除「${p.name}」`);
+    removePlace(p);
     onClose();
   };
 
