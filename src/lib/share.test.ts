@@ -1,8 +1,9 @@
+import { sealPack } from "../../scripts/make-pack.mjs";
 import { describe, expect, it } from "vitest";
 import type { Trip } from "@/types";
 import { navigateUrl, mapsSearchUrl } from "./links";
 import { SAMPLE_TRIP } from "./sample";
-import { applyShare, packHash, planShare, readHash, type SharePack } from "./share";
+import { applyShare, planShare, readHash, type SharePack } from "./share";
 import { TripSchema } from "./storage";
 
 const [a, b, c] = SAMPLE_TRIP.places;
@@ -10,10 +11,13 @@ const trip: Trip = { ...SAMPLE_TRIP, places: [a, b], plan: { [SAMPLE_TRIP.startD
 const pack: SharePack = { add: [{ ...c, id: "new", name: "新地點（特色）", originalName: "新しい店" }], rename: [{ from: a.name, to: "甲" }, { from: b.name, to: "乙（特色）" }] };
 
 describe("加到我的行程", () => {
-  it("網址來回轉換內容不變，壞掉的連結認得出來", async () => {
-    expect(await readHash(await packHash(pack))).toEqual(pack);
-    expect(await readHash("#add=%%%")).toBe("invalid");
-    expect(await readHash("#stop-1")).toBeNull();
+  it("有正確金鑰才讀得到，壞掉的連結認得出來", async () => {
+    const { file, key } = sealPack(pack);
+    const load = async () => new Uint8Array(file).buffer;
+    expect(await readHash(`#add=demo.${key}`, load)).toEqual(pack);
+    expect(await readHash(`#add=demo.${sealPack(pack).key}`, load)).toBe("invalid");
+    expect(await readHash("#add=demo", load)).toBe("invalid");
+    expect(await readHash("#stop-1", load)).toBeNull();
   });
   it("只新增和替待安排的改名，已排的與順序都不動", () => {
     const next = applyShare(trip, pack);

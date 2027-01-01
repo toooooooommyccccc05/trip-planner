@@ -1,5 +1,6 @@
 /**
- * 「加到我的行程」連結：資料放在網址 # 後面，不會送到伺服器。
+ * 「加到我的行程」連結。內容加密後放在 public/packs，金鑰只在網址 # 後面，不會送到伺服器。
+ * 用 scripts/make-pack.mjs 產生。
  * 只新增地點、替還在待安排的地點換名稱，不會動到其他內容。
  */
 import { z } from "zod";
@@ -13,24 +14,25 @@ const Pack = z.object({
 });
 export type SharePack = z.infer<typeof Pack>;
 
-const PREFIX = "#add=";
+/** #add=檔名.金鑰 */
+const LINK = /^#add=([a-z0-9-]+)\.([\w-]{22})$/;
 
-async function pipe(bytes: BlobPart, stream: GenericTransformStream): Promise<Uint8Array<ArrayBuffer>> {
-  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
-}
+const fetchPack = async (id: string): Promise<ArrayBuffer> => {
+  const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/packs/${id}.bin`);
+  if (!res.ok) throw new Error(`讀不到檔案（${res.status}）`);
+  return res.arrayBuffer();
+};
 
-export async function packHash(pack: SharePack): Promise<string> {
-  const bytes = await pipe(JSON.stringify(pack), new CompressionStream("deflate-raw"));
-  return PREFIX + btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-/** 不是這種連結時回傳 null；內容壞掉時回傳 "invalid" */
-export async function readHash(hash: string): Promise<SharePack | "invalid" | null> {
-  if (!hash.startsWith(PREFIX)) return null;
+/** 不是這種連結時回傳 null；讀不到或打不開時回傳 "invalid" */
+export async function readHash(hash: string, load = fetchPack): Promise<SharePack | "invalid" | null> {
+  if (!hash.startsWith("#add=")) return null;
   try {
-    const raw = atob(hash.slice(PREFIX.length).replace(/-/g, "+").replace(/_/g, "/"));
-    const json = new TextDecoder().decode(await pipe(Uint8Array.from(raw, (c) => c.charCodeAt(0)), new DecompressionStream("deflate-raw")));
-    return Pack.parse(JSON.parse(json));
+    const [, id, secret] = LINK.exec(hash)!;
+    const raw = Uint8Array.from(atob(secret.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+    const file = await load(id);
+    const json = await crypto.subtle.decrypt({ name: "AES-GCM", iv: file.slice(0, 12) }, key, file.slice(12));
+    return Pack.parse(JSON.parse(new TextDecoder().decode(json)));
   } catch {
     return "invalid";
   }
