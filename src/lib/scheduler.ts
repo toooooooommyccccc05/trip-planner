@@ -663,6 +663,43 @@ export function bestInsert(trip: Trip, placeId: string, date: DateStr, travel: T
   return best.seq;
 }
 
+/** 只重排某一天的順序：不增減地點，依營業時間、用餐時段和車程找最划算的走法 */
+export function arrangeDay(trip: Trip, date: DateStr, travel: TravelLookup): string[] {
+  const ctx = buildContexts(trip).find((c) => c.date === date);
+  const places = new Map(trip.places.map((p) => [p.id, p]));
+  if (!ctx) return trip.plan[date] ?? [];
+  const evaluate = (seq: string[]) => dayCost(simulateDay(seq, ctx, places, trip, travel), trip);
+  const original = normalizeSequence(trip.plan[date] ?? [], ctx, places);
+  const ids = original.filter((id) => places.has(id));
+  const put = (seq: string[], id: string) => {
+    let best = { seq: insertAt(seq, id, 0), cost: Infinity };
+    for (let pos = 0; pos <= seq.length; pos++) {
+      const next = insertAt(seq, id, pos);
+      const cost = evaluate(next);
+      if (cost < best.cost) best = { seq: next, cost };
+    }
+    return best;
+  };
+
+  let best = { seq: original, cost: evaluate(original) };
+  const random = seededRandom(20270116);
+  // 換不同的放入順序重來幾次，每次再逐站微調，避免卡在局部最佳
+  for (let round = 0; round < (ids.length < 2 ? ids.length : 40); round++) {
+    const order = ids.map((id) => ({ id, key: random() })).sort((a, b) => a.key - b.key);
+    let current = { seq: normalizeSequence([], ctx, places), cost: Infinity };
+    for (const { id } of order) current = put(current.seq, id);
+    for (let improved = true; improved; ) {
+      improved = false;
+      for (const id of ids) {
+        const next = put(current.seq.filter((x) => x !== id), id);
+        if (next.cost < current.cost - 0.5) [current, improved] = [next, true];
+      }
+    }
+    if (current.cost < best.cost - 0.5) best = current;
+  }
+  return best.seq;
+}
+
 function explain(trip: Trip, place: Place, suggestions: DaySuggestion[]): string {
   if (place.businessStatus === "closed_permanently") return "Google 標示已永久停業";
   const allowed = place.fixedDate ? suggestions.filter((s) => s.date === place.fixedDate) : suggestions;

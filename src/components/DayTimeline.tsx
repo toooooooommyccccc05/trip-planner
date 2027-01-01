@@ -6,10 +6,10 @@ import {
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  ArrowDown, ArrowUp, BedDouble, Car, CarTaxiFront, ChevronDown, Clock, GripVertical, KeyRound, Pencil, PlaneLanding, PlaneTakeoff, RefreshCw, Route, TrainFront,
+  ArrowDown, ArrowUp, BedDouble, Car, CarTaxiFront, ChevronDown, Clock, GripVertical, KeyRound, Pencil, PlaneLanding, PlaneTakeoff, RefreshCw, Route, TrainFront, Wand2,
 } from "lucide-react";
 import { useId, type ReactNode } from "react";
-import { currentLookup, movePlace, recheckPlace, removePlace, reorderDay, setConfirmed } from "@/lib/actions";
+import { arrangeInto, currentLookup, movePlace, recheckPlace, removePlace, reorderDay, setConfirmed } from "@/lib/actions";
 import { describeDay } from "@/lib/hours";
 import { dayRouteUrls, mapsSearchUrl, navigateUrl, socialUrl } from "@/lib/links";
 import { suggestDays, type DaySchedule, type EventItem, type Leg, type PlaceItem, type ScheduleItem } from "@/lib/scheduler";
@@ -302,7 +302,7 @@ const canMove = (day: DaySchedule, id: string, step: number) => {
 };
 
 export function DayTimeline({ day, days, sync, onEdit }: { day: DaySchedule; days: DaySchedule[]; sync: Sync; onEdit: (id: string) => void }) {
-  const { trip } = useApp();
+  const { trip, busy } = useApp();
   const dndId = useId();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -325,6 +325,9 @@ export function DayTimeline({ day, days, sync, onEdit }: { day: DaySchedule; day
           <p className="text-sm text-muted">車程 {fmtDuration(day.travelMin)}，{placeOrder.length} 個地點</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {placeOrder.length > 1 && (
+            <Button disabled={busy !== null} onClick={() => arrangeInto(day.date)} title="依營業時間和遠近，重排這一天的順序"><Wand2 size={16} aria-hidden />排順序</Button>
+          )}
           {routes.map((url, i) => (
             <a key={url} href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-rule px-3 text-sm font-bold text-accent hover:border-accent">
               <Route size={16} aria-hidden /> Google Maps 路線{routes.length > 1 ? ` ${i + 1}/${routes.length}` : ""}

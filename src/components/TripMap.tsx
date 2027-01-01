@@ -1,13 +1,14 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import { BedDouble, Camera, Car, KeyRound, LocateFixed, Minus, PlaneLanding, PlaneTakeoff, Plus, ShoppingBag, Utensils, type LucideIcon } from "lucide-react";
+import { BedDouble, Camera, Car, Check, KeyRound, LocateFixed, Minus, PlaneLanding, PlaneTakeoff, Plus, ShoppingBag, Utensils, type LucideIcon } from "lucide-react";
 import type { Map as MapLibre } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   boundsOf, dayStops, fitProjection, focusPoints, LABEL_H, mergeStops, PIN, placeLabels,
   type Bounds, type MapNode, type Placement, type Point, type StopIcon,
 } from "@/lib/day-map";
+import type { MapMode, PickPin } from "@/lib/pick";
 import { dayColor } from "@/lib/day-color";
 import { mapStyle } from "@/lib/map-style";
 import type { DaySchedule } from "@/lib/scheduler";
@@ -86,6 +87,16 @@ function allDays(days: DaySchedule[]): { pins: Pin[]; routes: Route[] } {
   };
 }
 
+/** 挑地點：每個地點一個圖示，已排的用那天的顏色和編號，還沒排的是灰色 */
+function allPlaces(places: PickPin[]): { pins: Pin[]; routes: Route[] } {
+  return {
+    routes: [],
+    pins: places.flatMap((p) => (p.location ? [{
+      key: p.id, location: p.location, color: p.color, icon: p.icon, number: p.number, time: "", name: p.name, label: true, target: { stops: [p.id] },
+    }] : [])),
+  };
+}
+
 function legPath(a: Point, b: Point) {
   const [dx, dy] = [b.x - a.x, b.y - a.y];
   const [cx, cy] = [(a.x + b.x) / 2 - dy * 0.14, (a.y + b.y) / 2 + dx * 0.14];
@@ -101,40 +112,56 @@ interface TripMapProps {
   day: DaySchedule;
   days: DaySchedule[];
   active: string | null;
+  /** 挑地點用：全部地點，不分有沒有排進行程 */
+  places: PickPin[];
+  selected: string[];
+  picking: boolean;
+  mode: MapMode;
+  onMode: (mode: MapMode) => void;
+  onToggle: (id: string) => void;
   className?: string;
   onPickStop: (id: string) => void;
   onPickDay: (date: string) => void;
 }
 
-export function TripMap({ day, days, active, className = "", onPickStop, onPickDay }: TripMapProps) {
-  const [all, setAll] = useState(false);
+export function TripMap({ day, days, active, places, selected, picking, mode, onMode, onToggle, className = "", onPickStop, onPickDay }: TripMapProps) {
   const [open, setOpen] = useState(true);
   const index = days.findIndex((d) => d.date === day.date);
-  const { pins, routes } = useMemo(() => (all ? allDays(days) : oneDay(day, dayColor(index))), [all, days, day, index]);
-  const missing = useMemo(() => (all ? days : [day]).reduce((n, d) => n + dayStops(d).missing, 0), [all, days, day]);
-  const tab = (on: boolean) => `min-h-9 rounded px-3 text-sm font-bold ${on ? "bg-accent text-on-accent" : "text-muted"}`;
+  const { pins, routes } = useMemo(
+    () => (mode === "pick" ? allPlaces(places) : mode === "all" ? allDays(days) : oneDay(day, dayColor(index))),
+    [mode, places, days, day, index],
+  );
+  const missing = useMemo(
+    () => (mode === "pick" ? places.filter((p) => !p.location).length : (mode === "all" ? days : [day]).reduce((n, d) => n + dayStops(d).missing, 0)),
+    [mode, places, days, day],
+  );
+  const marked = useMemo(() => (mode === "pick" ? selected : mode === "day" && active ? [active] : []), [mode, selected, active]);
+  const tabs: [MapMode, string][] = [...(picking ? [["pick", "挑地點"] as [MapMode, string]] : []), ["day", fmtDate(day.date)], ["all", "全部路線"]];
+  const tab = (on: boolean) => `min-h-9 rounded px-2 text-sm font-bold whitespace-nowrap sm:px-3 ${on ? "bg-accent text-on-accent" : "text-muted"}`;
 
   return (
     <section aria-label="行程地圖" className={`relative overflow-hidden rounded-lg bg-surface shadow ${open ? "h-[38dvh]" : "h-12"} lg:h-[calc(100dvh-10rem)] ${className}`}>
       <div className={open ? "" : "max-lg:invisible"}>
       {pins.length ? (
-        <MapCanvas pins={pins} routes={routes} active={all ? null : active} overview={all} title={all ? "全部日期的路線" : `${fmtDate(day.date)} 的路線`}
+        <MapCanvas pins={pins} routes={routes} marked={marked} overview={mode !== "day"} picking={mode === "pick"} title={mode === "pick" ? "全部地點" : mode === "all" ? "全部日期的路線" : `${fmtDate(day.date)} 的路線`}
           onPick={(t) => {
-            if (t.date) {
+            if (mode === "pick") t.stops?.forEach(onToggle);
+            else if (t.date) {
               onPickDay(t.date);
-              setAll(false);
+              onMode("day");
             } else if (t.stops) onPickStop(t.stops.find((id) => id !== active) ?? t.stops[0]);
           }} />
       ) : (
-        <p className="px-4 pt-16 text-muted">排好有座標的地點後，這裡會畫出路線。</p>
+        <p className="px-4 pt-16 text-muted">{mode === "pick" ? "加入有座標的地點後，這裡會標出來。" : "排好有座標的地點後，這裡會畫出路線。"}</p>
       )}
       </div>
       <div className="absolute top-1.5 left-1.5 flex gap-1 rounded-md bg-surface p-0.5 shadow">
-        <button type="button" aria-pressed={!all} onClick={() => setAll(false)} className={tab(!all)}>{fmtDate(day.date)}</button>
-        <button type="button" aria-pressed={all} onClick={() => setAll(true)} className={tab(all)}>全部</button>
+        {tabs.map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={mode === id} onClick={() => onMode(id)} className={tab(mode === id)}>{label}</button>
+        ))}
       </div>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="absolute top-1.5 right-1.5 min-h-10 rounded-md bg-surface px-3 text-sm font-bold text-muted shadow lg:hidden">
-        {open ? "收起地圖" : "打開地圖"}
+        {open ? "收起" : "打開地圖"}
       </button>
       {open && (
         <p className="absolute bottom-0 left-0 max-w-[80%] rounded-tr bg-surface/90 px-1.5 py-0.5 text-[11px] text-muted">
@@ -148,7 +175,7 @@ export function TripMap({ day, days, active, className = "", onPickStop, onPickD
   );
 }
 
-function MapCanvas({ pins, routes, active, overview, title, onPick }: { pins: Pin[]; routes: Route[]; active: string | null; overview: boolean; title: string; onPick: (t: Pin["target"]) => void }) {
+function MapCanvas({ pins, routes, marked, overview, picking, title, onPick }: { pins: Pin[]; routes: Route[]; marked: string[]; overview: boolean; picking: boolean; title: string; onPick: (t: Pin["target"]) => void }) {
   const frame = useRef<HTMLDivElement>(null);
   const holder = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre | null>(null);
@@ -165,8 +192,8 @@ function MapCanvas({ pins, routes, active, overview, title, onPick }: { pins: Pi
     return { bounds: boundsOf(overview ? points : focusPoints(points)), whole: boundsOf(points) };
   }, [spot, overview]);
   /** 地圖很小時（手機）只標目前這站的名字，其他只留編號 */
-  const compact = !overview && size !== null && size.h < 420;
-  const isActive = (p: Pin) => active !== null && (p.target.stops?.includes(active) ?? false);
+  const compact = (!overview || picking) && size !== null && size.h < 420;
+  const isActive = (p: Pin) => p.target.stops?.some((id) => marked.includes(id)) ?? false;
   const pad = size ? Math.min(110, size.w * 0.2) : 60;
 
   useEffect(() => {
@@ -243,7 +270,7 @@ function MapCanvas({ pins, routes, active, overview, title, onPick }: { pins: Pi
   }, [dark]);
 
   // 讀到的站在畫面外才移動地圖，平常不動，免得捲清單時地圖一直跳
-  const activeAt = pins.find(isActive)?.location;
+  const activeAt = picking ? undefined : pins.find(isActive)?.location;
   const [lat, lng] = [activeAt?.lat, activeAt?.lng];
   useEffect(() => {
     const m = map.current;
@@ -269,12 +296,12 @@ function MapCanvas({ pins, routes, active, overview, title, onPick }: { pins: Pi
   // 拖動時標籤跟著圖示走，停下來才重新安排位置
   const settled = view?.settled ?? -1;
   const [placed, setPlaced] = useState<{ sig: string; list: Placement[] } | null>(null);
-  const sig = `${settled}|${size?.w}x${size?.h}|${pins.map((p) => p.key + p.time + p.name).join()}|${spot}|${compact ? active : ""}`;
+  const sig = `${settled}|${size?.w}x${size?.h}|${pins.map((p) => p.key + p.time + p.name).join()}|${spot}|${compact ? marked.join() : ""}`;
   let placements = placed?.list ?? [];
   if (project && size && shapes && placed?.sig !== sig) {
     const visible = (p: Point) => p.x > 0 && p.y > 0 && p.x < size.w && p.y < size.h;
     const labelled = pins.flatMap((p, i) => (p.label && (!compact || isActive(p)) && visible(project(p.location)) ? [i] : []));
-    const controls = [[size.w - 56, size.h - 136, size.w, size.h], [0, 0, 190, 52]];
+    const controls = [[size.w - 56, size.h - 136, size.w, size.h], [0, 0, picking ? 290 : 220, 52]];
     const spots = placeLabels(labelled.map((i) => ({ ...project(pins[i].location), w: shapes[i].w })), size.w, size.h, controls);
     placements = pins.map((_, i) => spots[labelled.indexOf(i)] ?? { dx: 0, dy: 0, lx: NaN, ly: 0, leader: false });
     setPlaced({ sig, list: placements });
@@ -327,11 +354,12 @@ function MapCanvas({ pins, routes, active, overview, title, onPick }: { pins: Pi
             const s = shapes[i];
             return (
               <g key={p.key} className="pointer-events-auto cursor-pointer" onClick={() => onPick(p.target)}>
-                <title>{`${p.time} ${p.name}`}</title>
+                <title>{`${p.time} ${p.name}`.trim()}</title>
                 {on && <circle cx={c.x} cy={c.y} r={r + 7} fill={p.color} opacity={0.3} />}
                 <circle cx={c.x} cy={c.y} r={r} fill={p.color} stroke="var(--surface)" strokeWidth={p.icon ? 3 : 2} />
-                {Icon && <Icon x={c.x - 9} y={c.y - 9} size={18} color="var(--surface)" aria-hidden />}
-                {p.number && (
+                {Icon && !(picking && on) && <Icon x={c.x - 9} y={c.y - 9} size={18} color="var(--surface)" aria-hidden />}
+                {picking && on && <Check x={c.x - 11} y={c.y - 11} size={22} strokeWidth={3.5} color="var(--surface)" aria-hidden />}
+                {p.number && !(picking && on) && (
                   <text x={c.x} y={c.y + 5} textAnchor="middle" fontSize={p.number.length > 2 ? 12 : 15} fontWeight={700} fill="var(--surface)">{p.number}</text>
                 )}
                 {shown(i) && (
@@ -349,9 +377,9 @@ function MapCanvas({ pins, routes, active, overview, title, onPick }: { pins: Pi
       )}
       {view && !failed && (
         <div className="absolute right-2 bottom-2 flex flex-col rounded-md bg-surface shadow">
-          {!compact && <IconButton label="放大地圖" onClick={() => map.current?.zoomIn()}><Plus size={18} /></IconButton>}
-          {!compact && <IconButton label="縮小地圖" onClick={() => map.current?.zoomOut()}><Minus size={18} /></IconButton>}
-          <IconButton label="顯示整條路線" onClick={() => map.current && fit(map.current, true, whole)}><LocateFixed size={18} /></IconButton>
+          {(!compact || picking) && <IconButton label="放大地圖" onClick={() => map.current?.zoomIn()}><Plus size={18} /></IconButton>}
+          {(!compact || picking) && <IconButton label="縮小地圖" onClick={() => map.current?.zoomOut()}><Minus size={18} /></IconButton>}
+          <IconButton label={picking ? "顯示全部地點" : "顯示整條路線"} onClick={() => map.current && fit(map.current, true, whole)}><LocateFixed size={18} /></IconButton>
         </div>
       )}
       {failed && <p className="absolute bottom-7 left-2 rounded bg-surface px-2 py-1 text-xs text-muted">底圖載入失敗，先顯示路線</p>}

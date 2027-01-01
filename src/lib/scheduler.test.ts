@@ -4,7 +4,7 @@ import { makeLookup } from "./geo";
 import { weeklyHours } from "./hours";
 import { mockClosure } from "./providers/mock";
 import { SAMPLE_TRIP } from "./sample";
-import { autoSchedule, buildSchedule, closureKey, type TripSchedule } from "./scheduler";
+import { arrangeDay, autoSchedule, buildSchedule, closureKey, type TripSchedule } from "./scheduler";
 import { placeStatus, summarize } from "./status";
 
 const travel = makeLookup({}, "drive", 0);
@@ -176,5 +176,28 @@ describe("燈號", () => {
   it("摘要的確認比例包含待安排的地點", () => {
     const t = trip([place("a"), place("b")], { plan: { [D]: ["a"] }, ...check("open") });
     expect(summarize(buildSchedule(t, travel), t)).toMatchObject({ verified: 1, total: 2, unscheduled: 1 });
+  });
+});
+
+describe("只重排一天", () => {
+  const all = (ids: string[]): string[][] => (ids.length ? ids.flatMap((id) => all(ids.filter((x) => x !== id)).map((r) => [id, ...r])) : [[]]);
+  const score = (t: Trip) => {
+    const d = buildSchedule(t, travel).days[0];
+    return { reds: d.items.flatMap((i) => i.issues).filter((i) => i.level === "red").length, min: d.travelMin };
+  };
+  it("不增減地點，衝突和車程跟逐一試過所有順序的最佳結果一樣", () => {
+    const at = (lng: number) => ({ location: { lat: 26.2, lng } });
+    const spots = [place("a", at(127.9)), place("b", at(127.7)), place("c", at(127.8)), place("d", at(128)), place("e", at(127.75))];
+    const t = trip(spots, { plan: { [D]: ["a", "b", "c", "d", "e"] } });
+    const seq = arrangeDay(t, D, travel);
+    expect([...seq].sort()).toEqual(["a", "b", "c", "d", "e"]);
+    const scores = all(["a", "b", "c", "d", "e"]).map((s) => score({ ...t, plan: { [D]: s } }));
+    const reds = Math.min(...scores.map((s) => s.reds));
+    expect(score({ ...t, plan: { [D]: seq } })).toEqual({ reds, min: Math.min(...scores.filter((s) => s.reds === reds).map((s) => s.min)) });
+  });
+  it("早打烊的先去", () => {
+    const early = place("early", { hours: { source: "manual", weekly: weeklyHours([["09:00", "11:00"]]) } });
+    const t = trip([place("late", { hours: { source: "manual", weekly: weeklyHours([["13:00", "20:00"]]) } }), early], { plan: { [D]: ["late", "early"] } });
+    expect(arrangeDay(t, D, travel)).toEqual(["early", "late"]);
   });
 });

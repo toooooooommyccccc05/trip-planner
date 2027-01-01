@@ -8,11 +8,13 @@ import { buildSchedule } from "@/lib/scheduler";
 import { summarize } from "@/lib/status";
 import { setState, undo, useApp, useReady } from "@/lib/store";
 import { fmtDate, fmtDuration } from "@/lib/time";
+import { pickPins, type MapMode } from "@/lib/pick";
 import { useActiveStop } from "@/lib/use-active-stop";
 import { DayTimeline } from "./DayTimeline";
 import { PlaceForm } from "./PlaceForm";
 import { PlacesPanel } from "./PlacesPanel";
 import { TripMap } from "./TripMap";
+import { PickBar } from "./PickBar";
 import { TripRows } from "./TripRows";
 import { SettingsPanel } from "./SettingsPanel";
 import { Unscheduled } from "./Unscheduled";
@@ -39,6 +41,8 @@ export function Planner() {
   const { trip, travel, busy, notice, undo: undoable, capabilities, saveError } = useApp();
   const [view, setView] = useState<View>("plan");
   const [picked, setPicked] = useState("");
+  const [mapMode, setMapMode] = useState<MapMode>("day");
+  const [chosen, setChosen] = useState<string[]>([]);
   const [editing, setEditing] = useState<{ id: string | null } | null>(null);
 
   useEffect(() => void loadCapabilities(), []);
@@ -46,6 +50,22 @@ export function Planner() {
   const summary = useMemo(() => summarize(schedule, trip), [schedule, trip]);
   const day = schedule.days.find((d) => d.date === picked) ?? schedule.days[0];
   const { active, setActive, jump } = useActiveStop(day?.date ?? "");
+
+  const pins = useMemo(() => pickPins(trip, schedule), [trip, schedule]);
+  const selected = useMemo(() => chosen.filter((id) => trip.places.some((p) => p.id === id)), [chosen, trip.places]);
+
+  const go = (v: View) => {
+    setView(v);
+    setMapMode(v === "places" ? "pick" : "day");
+  };
+  const toggle = (id: string) => {
+    setMapMode("pick");
+    setChosen((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+  };
+  const showDay = (date: string) => {
+    setPicked(date);
+    setMapMode("day");
+  };
 
   if (!ready) return <main className="p-8 text-muted" aria-busy="true">讀取行程中…</main>;
 
@@ -83,26 +103,19 @@ export function Planner() {
               <IconButton label="關閉訊息" onClick={() => setState({ notice: null })}><X size={16} /></IconButton>
             </div>
           ) : null}
-          {undoable && !busy && (
-            <div className="fixed inset-x-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center gap-1 rounded-md bg-head py-1 pr-1 pl-4 text-sm text-white shadow-lg lg:bottom-4">
-              <p className="min-w-0 flex-1">{undoable.label}</p>
-              <button type="button" onClick={undo} className="inline-flex min-h-10 items-center gap-1.5 rounded px-3 font-bold hover:bg-white/15"><Undo2 size={16} aria-hidden />復原</button>
-              <IconButton label="關閉訊息" className="!text-white hover:!bg-white/15" onClick={() => setState({ undo: null })}><X size={16} /></IconButton>
-            </div>
-          )}
           {saveError && <p className="mt-3 rounded-md bg-bad-bg px-3 py-2 text-sm text-bad">瀏覽器存不了檔（可能是私密視窗）。離開前請到設定匯出備份。</p>}
         </div>
         {missing && (
           <p className="mt-3 px-1 text-sm text-muted">
             沒有設定金鑰，{missing}不會自動查。請用每站的 Google Maps、IG、FB 按鈕看當天有沒有開，再勾選「我已確認當天有營業」。
-            <button type="button" className="ml-1 min-h-8 font-bold text-accent underline underline-offset-4" onClick={() => setView("settings")}>設定金鑰</button>
+            <button type="button" className="ml-1 min-h-8 font-bold text-accent underline underline-offset-4" onClick={() => go("settings")}>設定金鑰</button>
           </p>
         )}
 
         <div className="mt-3 flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(24rem,5fr)_minmax(0,7fr)] lg:grid-rows-[auto_auto_1fr] lg:gap-x-4">
           <div className="hidden grid-cols-3 gap-1 rounded-lg bg-surface p-1 lg:grid">
             {VIEWS.map((v) => (
-              <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => setView(v.id)}
+              <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => go(v.id)}
                 className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-md text-sm font-bold ${view === v.id ? "bg-accent text-on-accent" : "text-muted hover:bg-sunken"}`}>
                 <v.icon size={16} aria-hidden />{v.label}
               </button>
@@ -111,8 +124,13 @@ export function Planner() {
           {view === "plan" && day && <TripRows days={schedule.days} current={day.date} onPick={setPicked} />}
           {day && (
             <TripMap day={day} days={schedule.days} active={view === "plan" ? active : null} onPickDay={setPicked}
-              onPickStop={(id) => { setView("plan"); requestAnimationFrame(() => jump(id)); }}
-              className={`!sticky top-0 z-20 lg:top-3 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:block ${view === "plan" ? "" : "hidden"}`} />
+              places={pins} selected={selected} picking={view === "places"} mode={mapMode} onMode={setMapMode}
+              onToggle={(id) => {
+                toggle(id);
+                document.querySelector(`[data-place="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+              }}
+              onPickStop={(id) => { go("plan"); requestAnimationFrame(() => jump(id)); }}
+              className={`!sticky top-0 z-20 lg:top-3 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:block ${view === "settings" ? "hidden" : ""}`} />
           )}
           <main className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3">
             {view === "plan" && (
@@ -121,7 +139,7 @@ export function Planner() {
                 <Unscheduled items={schedule.unscheduled} onEdit={(id) => setEditing({ id })} />
               </>
             )}
-            {view === "places" && <div className="rounded-lg bg-surface p-3 sm:p-4"><PlacesPanel schedule={schedule} onEdit={(id) => setEditing({ id })} /></div>}
+            {view === "places" && <div className="rounded-lg bg-surface p-3 sm:p-4"><PlacesPanel schedule={schedule} selected={selected} onSelect={(ids) => { setChosen(ids); setMapMode("pick"); }} onToggle={toggle} onArranged={showDay} onEdit={(id) => setEditing({ id })} /></div>}
             {view === "settings" && <div className="rounded-lg bg-surface p-3 sm:p-4"><SettingsPanel /></div>}
             <p className="px-1 text-xs text-muted">
               地圖的線只表示先後順序，不是實際道路。車程是估計值，當天請以導航為準。沒有 Google 金鑰時，車程來自 <a className="underline" href="https://project-osrm.org/" target="_blank" rel="noreferrer">OSRM</a>，座標來自 <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap 貢獻者</a>。
@@ -130,9 +148,24 @@ export function Planner() {
         </div>
       </div>
 
+      <div className="pointer-events-none fixed inset-x-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-md space-y-2 *:pointer-events-auto lg:bottom-4">
+        <div role="status" aria-live="polite">
+          {undoable && !busy && !(view === "places" && selected.length) && (
+            <div className="flex items-center gap-1 rounded-md bg-head py-1 pr-1 pl-4 text-sm text-white shadow-lg">
+              <p className="min-w-0 flex-1">{undoable.label}</p>
+              <button type="button" onClick={undo} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded px-3 font-bold hover:bg-white/15"><Undo2 size={16} aria-hidden />復原</button>
+              <IconButton label="關閉訊息" className="!text-white hover:!bg-white/15" onClick={() => setState({ undo: null })}><X size={16} /></IconButton>
+            </div>
+          )}
+        </div>
+        {view === "places" && day && selected.length > 0 && (
+          <PickBar selected={selected} dates={schedule.days.map((d) => d.date)} current={day.date} onClear={() => setChosen([])} onDone={showDay} />
+        )}
+      </div>
+
       <nav aria-label="主選單" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-rule bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
         {VIEWS.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" aria-current={view === id ? "page" : undefined} onClick={() => { setView(id); window.scrollTo(0, 0); }}
+          <button key={id} type="button" aria-current={view === id ? "page" : undefined} onClick={() => { go(id); window.scrollTo(0, 0); }}
             className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-bold ${view === id ? "text-accent" : "text-muted"}`}>
             <Icon size={20} aria-hidden />{label}
           </button>

@@ -5,7 +5,7 @@ import { makeLookup, pairKey, pointKey } from "./geo";
 import { checkClosure } from "./providers/closure";
 import { checkPlace } from "./providers/places";
 import { travelTimes, type TravelQuery } from "./providers/routes";
-import { autoSchedule, bestInsert, buildSchedule, closureKey } from "./scheduler";
+import { arrangeDay, autoSchedule, bestInsert, buildSchedule, closureKey } from "./scheduler";
 import { getState, IS_STATIC, setState, updateTrip } from "./store";
 import { fmtDate, zonedToUtc } from "./time";
 
@@ -250,6 +250,37 @@ export function placeAt(place: Place, date: DateStr, seq: string[]) {
     const next = takeOut(t, place.id, date);
     return { ...next, plan: { ...next.plan, [date]: seq } };
   }, getState().trip.plan[date]?.includes(place.id) ? `已調整「${place.name}」的順序` : movedLabel(place, date));
+}
+
+/** 把選好的地點放進某一天，再重排那天的順序。沒有選地點就只重排。回傳有沒有排成 */
+export async function arrangeInto(date: DateStr, ids: string[] = []): Promise<boolean> {
+  let done = false;
+  await exclusive("計算順序", async () => {
+    const before = getState().trip;
+    const errors = await fillPlaces(false);
+    await fillTravel().catch(() => undefined); // 查不到車程就用直線距離估
+    setState({ busy: "計算順序" });
+    await sleep(30);
+    const trip = ids.reduce((t, id) => takeOut(t, id, date), getState().trip);
+    const filled = { ...trip, plan: { ...trip.plan, [date]: [...(trip.plan[date] ?? []), ...ids] } };
+    const next = { ...filled, plan: { ...filled.plan, [date]: arrangeDay(filled, date, currentLookup(filled)) } };
+    const day = buildSchedule(next, currentLookup(next)).days.find((d) => d.date === date);
+    const stops = day?.items.filter((i) => i.type === "place") ?? [];
+    const clashes = (day?.items ?? []).flatMap((i) => {
+      const red = i.issues.find((x) => x.level === "red");
+      return red ? [`${i.type === "place" ? i.place.name : i.event.label}：${red.text}`] : [];
+    });
+    const label = `已排好 ${fmtDate(date)}，共 ${stops.length} 站`;
+    setState({ trip: next, undo: { label: clashes.length ? `${label}。${clashes.length} 站有衝突，${clashes[0]}` : label, trip: before } });
+    done = true;
+    return errors.length ? summaryNotice(errors, "") : null;
+  });
+  return done;
+}
+
+/** 一次把多個地點移到待安排 */
+export function unschedule(ids: string[]) {
+  updateTrip((t) => ids.reduce((x, id) => takeOut(x, id, null), t), `已把 ${ids.length} 個地點移到待安排`);
 }
 
 export function reorderDay(date: DateStr, seq: string[]) {
