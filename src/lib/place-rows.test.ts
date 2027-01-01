@@ -15,6 +15,14 @@ describe("拖拉地點", () => {
     expect(dropTarget(rows, "a1", `day|${B}`)).toEqual({ date: B, after: undefined, before: undefined });
     expect(dropTarget(rows, "a1", `day|${C}`)).toEqual({ date: C, after: undefined, before: "c1" });
   });
+  it("可以排到取車的前後；拖到飯店下面算當天最後", () => {
+    const car = { kind: "event", id: "car", date: A, item: {} } as unknown as PlaceRow;
+    const hotel = (id: string) => ({ kind: "hotel", id, date: A }) as unknown as PlaceRow;
+    const full = [day(A), hotel("out"), car, place("a1", A), hotel("in"), day(B), place("b1", B)];
+    expect(dropTarget(full, "b1", "a1")).toEqual({ date: A, after: "car", before: "a1" });
+    expect(dropTarget(full, "b1", "out")).toEqual({ date: A, after: undefined, before: "car" });
+    expect(dropTarget(full, "b1", `day|${B}`)).toEqual({ date: A, after: "a1", before: undefined });
+  });
   it("從待安排拖進某天、拖回待安排", () => {
     expect(dropTarget(rows, "x", `day|${C}`)).toEqual({ date: B, after: undefined, before: undefined });
     expect(dropTarget(rows, "x", "c1")).toEqual({ date: C, after: undefined, before: "c1" });

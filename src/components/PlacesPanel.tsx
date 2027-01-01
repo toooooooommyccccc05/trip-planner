@@ -5,7 +5,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Plus, Wand2 } from "lucide-react";
+import { BedDouble, GripVertical, Plus, Wand2 } from "lucide-react";
 import { useId, type DOMAttributes } from "react";
 import { arrangeInto, movePlace, placeAt } from "@/lib/actions";
 import { dayColor } from "@/lib/day-color";
@@ -14,9 +14,10 @@ import { dropTarget, placeRows, type PlaceRow } from "@/lib/place-rows";
 import type { TripSchedule } from "@/lib/scheduler";
 import { placeStatus } from "@/lib/status";
 import { useApp } from "@/lib/store";
-import { fmtDate, fmtDuration } from "@/lib/time";
+import { fmt, fmtDate, fmtDuration } from "@/lib/time";
 import type { DateStr, Light, Place } from "@/types";
 import { DateSelect } from "./DateSelect";
+import { EVENT_ICON, eventText } from "./DayTimeline";
 import { Button, LightDot, LIGHT_LABEL } from "./ui";
 
 function DayRow({ row, color, busy, onArrange }: { row: Extract<PlaceRow, { kind: "day" }>; color: string; busy: boolean; onArrange: (date: DateStr) => void }) {
@@ -32,6 +33,27 @@ function DayRow({ row, color, busy, onArrange }: { row: Extract<PlaceRow, { kind
           <Wand2 size={15} aria-hidden />排順序
         </button>
       )}
+    </li>
+  );
+}
+
+/** 機票、租車、飯店：時間固定，只顯示、不能拖也不能勾 */
+function FixedRow({ row }: { row: Extract<PlaceRow, { kind: "event" | "hotel" }> }) {
+  const { setNodeRef, transform, transition } = useSortable({ id: row.id, disabled: { draggable: true } });
+  const Icon = row.kind === "hotel" ? BedDouble : EVENT_ICON[row.item.event.kind];
+  const name = row.kind === "hotel" ? row.hotel.label || "住宿" : row.item.event.label || "（未命名）";
+  const text =
+    row.kind === "event" ? eventText(row.item)
+      : row.leaving ? (row.hotel.checkOutDate === row.date ? `退房出發，最晚 ${row.hotel.checkOutTime}` : "從飯店出發")
+        : row.hotel.checkInDate === row.date ? `入住，${row.hotel.checkInTime} 起` : "回飯店";
+  return (
+    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className="flex items-center gap-2.5 rounded-md border-l-4 border-accent bg-sunken px-3 py-2 select-none">
+      <Icon size={20} className="shrink-0 text-accent" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-bold">{name}</span>
+        <span className="block text-xs text-muted">{text}</span>
+      </span>
+      <span className="shrink-0 text-sm font-bold tabular-nums">{row.kind === "hotel" ? row.time : fmt(row.item.start)}</span>
     </li>
   );
 }
@@ -134,6 +156,7 @@ export function PlacesPanel({ schedule, selected, onSelect, onToggle, onArranged
               <ul className="space-y-1.5">
                 {rows.map((r) => {
                   if (r.kind === "day") return <DayRow key={r.id} row={r} color={color(r.date)} busy={busy !== null} onArrange={async (d) => { if (await arrangeInto(d)) onArranged(d); }} />;
+                  if (r.kind !== "place") return <FixedRow key={r.id} row={r} />;
                   const place = places.get(r.id);
                   return place && <PlaceItem key={r.id} row={r} place={place} light={lights.get(r.id)} color={color(r.date)} dates={dates} checked={selected.includes(r.id)} onToggle={onToggle} onEdit={onEdit} />;
                 })}

@@ -88,9 +88,9 @@ function LegRow({ leg, wait, waitReason }: { leg: Leg | null; wait: number; wait
   );
 }
 
-const EVENT_ICON = { "flight-arrive": PlaneLanding, "flight-depart": PlaneTakeoff, "car-pickup": KeyRound, "car-return": Car };
+export const EVENT_ICON = { "flight-arrive": PlaneLanding, "flight-depart": PlaneTakeoff, "car-pickup": KeyRound, "car-return": Car };
 
-function eventText({ event, start }: EventItem): string {
+export function eventText({ event, start }: EventItem): string {
   const { anchor } = event;
   if (event.kind === "flight-arrive") return `${anchor.time} 落地，預留 ${fmtDuration(event.dwell)}入境`;
   if (event.kind === "flight-depart") return `${anchor.time} 起飛，${fmt(event.start)} 前到機場`;

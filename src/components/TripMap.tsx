@@ -68,6 +68,9 @@ function oneDay(day: DaySchedule, color: string): { pins: Pin[]; routes: Route[]
   };
 }
 
+/** 飯店、租車、機場在總覽也畫出圖示，其他站只畫小點 */
+const FIXED = /^(hotel|car|flight)/;
+
 /** 全部日期：每天一個顏色，只在離中心最遠的那站標日期，避免字擠成一團 */
 function allDays(days: DaySchedule[]): { pins: Pin[]; routes: Route[] } {
   const merged = days.map((d) => mergeStops(dayStops(d).stops));
@@ -76,10 +79,10 @@ function allDays(days: DaySchedule[]): { pins: Pin[]; routes: Route[] } {
   const far = (p: LatLng) => Math.hypot(p.lat - mid.lat, p.lng - mid.lng);
   return {
     pins: merged.flatMap(({ nodes }, i) => {
-      const spots = nodes.filter((n) => n.icon !== "hotel" && !n.icon.startsWith("car") && !n.icon.startsWith("flight"));
+      const spots = nodes.filter((n) => !FIXED.test(n.icon));
       const tag = (spots.length ? spots : nodes).reduce<MapNode | null>((a, b) => (!a || far(b.location) > far(a.location) ? b : a), null);
       return nodes.map((n) => ({
-        key: `${days[i].date}-${n.key}`, location: n.location, color: dayColor(i), icon: null, number: "",
+        key: `${days[i].date}-${n.key}`, location: n.location, color: dayColor(i), icon: FIXED.test(n.icon) ? n.icon : null, number: "",
         time: fmtDate(days[i].date), name: "", label: n === tag, target: { date: days[i].date },
       }));
     }),
@@ -92,7 +95,7 @@ function allPlaces(places: PickPin[]): { pins: Pin[]; routes: Route[] } {
   return {
     routes: [],
     pins: places.flatMap((p) => (p.location ? [{
-      key: p.id, location: p.location, color: p.color, icon: p.icon, number: p.number, time: "", name: p.name, label: true, target: { stops: [p.id] },
+      key: p.id, location: p.location, color: p.color, icon: p.icon, number: p.number, time: "", name: p.name, label: true, target: p.fixed ? {} : { stops: [p.id] },
     }] : [])),
   };
 }
@@ -353,7 +356,7 @@ function MapCanvas({ pins, routes, marked, overview, picking, title, onPick }: {
             const [x, y] = [o.x + placements[i].lx, o.y + placements[i].ly];
             const s = shapes[i];
             return (
-              <g key={p.key} className="pointer-events-auto cursor-pointer" onClick={() => onPick(p.target)}>
+              <g key={p.key} className={p.target.stops || p.target.date ? "pointer-events-auto cursor-pointer" : ""} onClick={() => onPick(p.target)}>
                 <title>{`${p.time} ${p.name}`.trim()}</title>
                 {on && <circle cx={c.x} cy={c.y} r={r + 7} fill={p.color} opacity={0.3} />}
                 <circle cx={c.x} cy={c.y} r={r} fill={p.color} stroke="var(--surface)" strokeWidth={p.icon ? 3 : 2} />
