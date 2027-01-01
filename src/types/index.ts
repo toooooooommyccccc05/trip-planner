@@ -37,6 +37,8 @@ export type BusinessStatus = "operational" | "closed_temporarily" | "closed_perm
 export interface Place {
   id: string;
   name: string;
+  /** 店家原文名稱。名稱改成中文時，搜尋和導航用這個 */
+  originalName?: string;
   city: string;
   category: Category;
   stayMin: number;

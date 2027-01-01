@@ -11,7 +11,7 @@ import {
 import { useId, type ReactNode } from "react";
 import { arrangeInto, currentLookup, movePlace, recheckPlace, removePlace, reorderDay, setConfirmed } from "@/lib/actions";
 import { describeDay } from "@/lib/hours";
-import { dayRouteUrls, mapsSearchUrl, navigateUrl, socialUrl } from "@/lib/links";
+import { dayRouteUrls, mapsSearchUrl, navigateUrl, searchName, socialUrl } from "@/lib/links";
 import { suggestDays, type DaySchedule, type EventItem, type Leg, type PlaceItem, type ScheduleItem } from "@/lib/scheduler";
 import { placeStatus } from "@/lib/status";
 import { useApp } from "@/lib/store";
@@ -144,7 +144,7 @@ export function PlaceLinks({ place, mode }: { place: Place; mode?: Trip["mode"] 
       <a className={cls} href={socialUrl("facebook.com", place)} target="_blank" rel="noreferrer">FB</a>
       {own && <a className={cls} href={place.url} target="_blank" rel="noreferrer">網站</a>}
       {mode && (
-        <a className={cls} href={navigateUrl(place.name, place.city, place.location, mode, place.googlePlaceId)} target="_blank" rel="noreferrer">導航</a>
+        <a className={cls} href={navigateUrl(searchName(place), place.city, place.location, mode, place.googlePlaceId)} target="_blank" rel="noreferrer">導航</a>
       )}
     </span>
   );
@@ -201,6 +201,7 @@ function PlaceStop({ item, day, days, index, color, sync, onMove, onEdit }: Stop
 
           <div className="space-y-1.5 px-3 pb-2 text-sm">
             <div>
+              {place.originalName && <p className="text-muted">{place.originalName}</p>}
             <p className="text-muted">
               待 {fmtDuration(place.stayMin)}，{fmt(item.end)} 離開。{CATEGORY[place.category]}
               {place.city && `，${place.city}`}

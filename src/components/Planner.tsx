@@ -14,6 +14,7 @@ import { DayTimeline } from "./DayTimeline";
 import { PlaceForm } from "./PlaceForm";
 import { PlacesPanel } from "./PlacesPanel";
 import { TripMap } from "./TripMap";
+import { ShareDialog } from "./ShareDialog";
 import { PickBar } from "./PickBar";
 import { TripRows } from "./TripRows";
 import { SettingsPanel } from "./SettingsPanel";
@@ -172,6 +173,7 @@ export function Planner() {
         ))}
       </nav>
 
+      <ShareDialog onDone={() => go("places")} />
       {editing && (
         <PlaceForm key={editing.id ?? "new"} trip={trip} place={trip.places.find((p) => p.id === editing.id) ?? null} onClose={() => setEditing(null)} />
       )}

@@ -2,6 +2,7 @@
 
 import type { Capabilities, ClosureCheck, DateStr, LatLng, Place, PlaceCheck, TravelTime, Trip } from "@/types";
 import { makeLookup, pairKey, pointKey } from "./geo";
+import { searchName } from "./links";
 import { checkClosure } from "./providers/closure";
 import { checkPlace } from "./providers/places";
 import { travelTimes, type TravelQuery } from "./providers/routes";
@@ -25,15 +26,15 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return data as T;
 }
 
-export function queryPlace(p: Pick<Place, "name" | "city" | "category" | "location">, force = false): Promise<PlaceCheck> {
+export function queryPlace(p: Pick<Place, "name" | "originalName" | "city" | "category" | "location">, force = false): Promise<PlaceCheck> {
   const { trip, keys } = getState();
-  const q = { name: p.name.trim(), city: p.city.trim(), category: p.category, timezone: trip.timezone, near: p.location };
+  const q = { name: searchName(p).trim(), city: p.city.trim(), category: p.category, timezone: trip.timezone, near: p.location };
   return IS_STATIC ? checkPlace(q, keys.maps || undefined) : post("/api/check-place", { ...q, force });
 }
 
 function queryClosure(p: Place, date: DateStr, force: boolean): Promise<ClosureCheck> {
   const { keys } = getState();
-  const q = { name: p.name, city: p.city, date, address: p.address };
+  const q = { name: searchName(p), city: p.city, date, address: p.address };
   return IS_STATIC ? checkClosure(q, keys.gemini || undefined, keys.model || undefined) : post("/api/check-closure", { ...q, force });
 }
 
@@ -292,7 +293,7 @@ export function savePlace(place: Place) {
     const old = t.places.find((p) => p.id === place.id);
     if (!old) return { ...t, places: [...t.places, place] };
     // 換了店名或城市，之前查到的結果就不能用了
-    const renamed = old.name !== place.name || old.city !== place.city;
+    const renamed = searchName(old) !== searchName(place) || old.city !== place.city;
     const drop = <V,>(r: Record<string, V>) =>
       renamed ? Object.fromEntries(Object.entries(r).filter(([k]) => !k.startsWith(`${place.id}|`))) : r;
     const next = renamed

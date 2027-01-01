@@ -87,7 +87,7 @@ function PlaceItem({ row, place, light, color, dates, checked, onToggle, onEdit 
         <span className={`flex size-7 shrink-0 items-center justify-center rounded-full text-sm font-bold ${row.number ? "text-surface" : "border-2 border-muted"}`}
           style={row.number ? { background: color } : undefined}>{row.number}</span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-bold">{place.name}</span>
+          <span className="line-clamp-2 leading-snug font-bold break-words">{place.name}</span>
           <span className="flex items-center gap-1.5 text-xs text-muted">
             {light && <><LightDot light={light} /><span className="sr-only">{LIGHT_LABEL[light]}</span></>}
             <span className="truncate">

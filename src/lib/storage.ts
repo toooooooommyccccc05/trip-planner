@@ -16,9 +16,10 @@ const hours = z.object({
 const text = z.string().max(500).default("");
 const buffer = z.number().int().min(0).max(600);
 
-const place = z.object({
+export const PlaceSchema = z.object({
   id,
   name: z.string().trim().min(1).max(120),
+  originalName: z.string().trim().max(120).optional(),
   city: z.string().max(80).default(""),
   category,
   stayMin: z.number().int().min(5).max(1440),
@@ -63,7 +64,7 @@ export const TripSchema = z
     dayEnd: timeStr,
     travelBufferPct: z.number().min(0).max(100),
     anchors: z.array(anchor).max(60),
-    places: z.array(place).max(200),
+    places: z.array(PlaceSchema).max(200),
     plan: z.record(dateStr, z.array(id).max(200)).default({}),
     closures: z.record(z.string(), closure).default({}),
     confirmed: z.record(z.string(), z.boolean()).default({}),

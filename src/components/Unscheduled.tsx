@@ -20,6 +20,7 @@ export function Unscheduled({ items, onEdit }: { items: Item[]; onEdit: (id: str
               <h3 className="font-bold">{place.name}</h3>
               <span className="text-sm text-muted">{place.hours ? closedWeekdays(place.hours) : "營業時間未知"}</span>
             </div>
+            {place.originalName && <p className="text-sm text-muted">{place.originalName}</p>}
             <p className="text-sm text-warn">{reason}</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {suggestions.map((s) => (

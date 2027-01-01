@@ -11,9 +11,12 @@ function toStop(label: string, city: string, location: LatLng | null, placeId?: 
   return { text: location ? `${location.lat},${location.lng}` : `${label} ${city}`.trim() };
 }
 
-export function mapsSearchUrl(p: Pick<Place, "name" | "city" | "mapsUrl" | "googlePlaceId">): string {
+/** 搜尋和導航用的名稱：有原文店名就用原文 */
+export const searchName = (p: Pick<Place, "name" | "originalName">) => p.originalName || p.name;
+
+export function mapsSearchUrl(p: Pick<Place, "name" | "originalName" | "city" | "mapsUrl" | "googlePlaceId">): string {
   if (p.mapsUrl) return p.mapsUrl;
-  const q = new URLSearchParams({ api: "1", query: `${p.name} ${p.city}`.trim() });
+  const q = new URLSearchParams({ api: "1", query: `${searchName(p)} ${p.city}`.trim() });
   if (p.googlePlaceId) q.set("query_place_id", p.googlePlaceId);
   return `https://www.google.com/maps/search/?${q}`;
 }
@@ -26,9 +29,9 @@ export function navigateUrl(label: string, city: string, location: LatLng | null
 }
 
 /** 站內搜尋要登入才看得到，所以改用 Google 搜尋限定網站 */
-export function socialUrl(site: "instagram.com" | "facebook.com", p: Pick<Place, "name" | "city" | "url">): string {
+export function socialUrl(site: "instagram.com" | "facebook.com", p: Pick<Place, "name" | "originalName" | "city" | "url">): string {
   if (p.url.includes(site)) return p.url;
-  return `https://www.google.com/search?${new URLSearchParams({ q: `site:${site} "${p.name}" ${p.city}`.trim() })}`;
+  return `https://www.google.com/search?${new URLSearchParams({ q: `site:${site} "${searchName(p)}" ${p.city}`.trim() })}`;
 }
 
 /** 路線網址最多 1 起點 + 9 中途點 + 1 終點，超過就分段；前一段的終點是下一段的起點 */
@@ -41,7 +44,7 @@ export function dayRouteUrls(day: DaySchedule, mode: TravelMode): string[] {
   for (const i of day.items) {
     stops.push(
       i.type === "place"
-        ? toStop(i.place.name, i.place.city, i.place.location, i.place.googlePlaceId)
+        ? toStop(searchName(i.place), i.place.city, i.place.location, i.place.googlePlaceId)
         : toStop(i.event.label, "", i.event.location),
     );
   }

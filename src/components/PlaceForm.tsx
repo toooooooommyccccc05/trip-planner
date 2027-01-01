@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { removePlace, savePlace } from "@/lib/actions";
 import { parseLatLng, parseMapsName } from "@/lib/geo";
 import { hoursToText, parseHoursText } from "@/lib/hours";
+import { searchName } from "@/lib/links";
 import { newId } from "@/lib/store";
 import { dateRange, fmtDate, weekdayName } from "@/lib/time";
 import type { Category, Interval, MealSlot, Place, Trip } from "@/types";
@@ -82,14 +83,17 @@ export function PlaceForm({ place, trip, onClose }: { place: Place | null; trip:
           <Field label="網址（IG、FB、Google Maps 或官網）" className="col-span-2" error={errors.url} hint="貼 Google Maps 的完整網址，會自動帶入名稱和位置">
             <Input type="url" value={p.url} onChange={(e) => pasteUrl(e.target.value)} placeholder="https://" />
           </Field>
-          <Field label="名稱" error={tried ? errors.name : ""} hint="用店家原文名稱，比較查得到">
+          <Field label="名稱" error={tried ? errors.name : ""}>
             <Input value={p.name} onChange={(e) => set({ name: e.target.value })} maxLength={120} />
           </Field>
-          <Field label="城市或區域">
+          <Field label="原文店名（選填）" hint="搜尋和導航會用這個">
+            <Input value={p.originalName ?? ""} onChange={(e) => set({ originalName: e.target.value || undefined })} maxLength={120} />
+          </Field>
+          <Field label="城市或區域" className="col-span-2">
             <Input value={p.city} onChange={(e) => set({ city: e.target.value })} maxLength={80} />
           </Field>
           <div className="col-span-2">
-            <LocationField value={p.location} name={p.name} city={p.city} onChange={(location) => set({ location })} />
+            <LocationField value={p.location} name={searchName(p)} city={p.city} onChange={(location) => set({ location })} />
           </div>
           <Field label="類別">
             <Select value={p.category} onChange={(e) => set({ category: e.target.value as Category })}>

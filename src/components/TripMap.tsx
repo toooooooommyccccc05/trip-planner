@@ -289,7 +289,7 @@ function MapCanvas({ pins, routes, marked, overview, picking, title, onPick }: {
     if (!size) return null;
     const max = Math.min(190, size.w * 0.3);
     return pins.map((p) => {
-      const name = p.name ? shorten(p.name, max) : "";
+      const name = p.name ? shorten(p.name.replace(/(.)（[^（）]*）$/, "$1"), max) : ""; // 括號裡的特色留給清單
       const timeW = p.time ? textWidth(p.time) + 14 : 0;
       return { name, timeW, w: timeW + (name ? textWidth(name) + 14 : 0) };
     });
@@ -299,7 +299,7 @@ function MapCanvas({ pins, routes, marked, overview, picking, title, onPick }: {
   // 拖動時標籤跟著圖示走，停下來才重新安排位置
   const settled = view?.settled ?? -1;
   const [placed, setPlaced] = useState<{ sig: string; list: Placement[] } | null>(null);
-  const sig = `${settled}|${size?.w}x${size?.h}|${pins.map((p) => p.key + p.time + p.name).join()}|${spot}|${compact ? marked.join() : ""}`;
+  const sig = `${settled}|${size?.w}x${size?.h}|${pins.map((p) => p.key + p.time + p.name).join()}|${spot}|${compact || picking ? marked.join() : ""}`;
   let placements = placed?.list ?? [];
   if (project && size && shapes && placed?.sig !== sig) {
     const visible = (p: Point) => p.x > 0 && p.y > 0 && p.x < size.w && p.y < size.h;
@@ -307,6 +307,18 @@ function MapCanvas({ pins, routes, marked, overview, picking, title, onPick }: {
     const controls = [[size.w - 56, size.h - 136, size.w, size.h], [0, 0, picking ? 290 : 220, 52]];
     const spots = placeLabels(labelled.map((i) => ({ ...project(pins[i].location), w: shapes[i].w })), size.w, size.h, controls);
     placements = pins.map((_, i) => spots[labelled.indexOf(i)] ?? { dx: 0, dy: 0, lx: NaN, ly: 0, leader: false });
+    if (picking) {
+      // 全部地點攤開時放不下所有店名：勾選的優先，會疊到的先不寫，放大後再出現
+      const kept: number[][] = [];
+      const rank = (i: number) => (isActive(pins[i]) ? 0 : pins[i].target.stops ? 1 : 2);
+      for (const i of [...labelled].sort((a, b) => rank(a) - rank(b))) {
+        const o = project(pins[i].location);
+        const [x, y] = [o.x + placements[i].lx, o.y + placements[i].ly];
+        const box = [x, y, x + shapes[i].w, y + LABEL_H];
+        if (kept.some((k) => box[0] < k[2] && k[0] < box[2] && box[1] < k[3] && k[1] < box[3])) placements[i] = { ...placements[i], lx: NaN };
+        else kept.push(box);
+      }
+    }
     setPlaced({ sig, list: placements });
   }
 
